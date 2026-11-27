@@ -20,7 +20,7 @@
   // ---------- Hjálparföll ----------
   const $ = s => document.querySelector(s);
   const on = (s, ev, fn) => { const el = document.querySelector(s); if (el) el.addEventListener(ev, fn); else console.warn('Vantar ' + s); };
-  const APP_VERSION = '2026-11-27e';
+  const APP_VERSION = '2026-11-27f';
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const p2 = n => String(n).padStart(2, '0');
   const fmtTime = ts => { const d = new Date(ts); return `${p2(d.getHours())}:${p2(d.getMinutes())}`; };
@@ -318,7 +318,7 @@
     const g = genoInfo(a.geno);
     const al = alerts[a.num] || [];
     const seen = session.scanned[a.num];
-    const dead = a.status && !['Lifandi', 'Lamb'].includes(a.status);
+    const dead = a.status && !['Lifandi', 'Lamb', 'Sæðingarhrútur'].includes(a.status);
     const mine = events.filter(e => e.num === a.num).slice(-5).reverse();
     const isEwe = a.sex === 'Ær' && a.status === 'Lifandi';
     const myBirths = births.filter(b => b.damNum === a.num || b.dam === label(a));
@@ -348,6 +348,7 @@
       ${fetusBar}
       ${al.length ? `<div class="alertbar">${al.map(t => `<div>⚠ ${esc(t)}</div>`).join('')}</div>` : ''}
       ${dead ? `<div class="notice bad"><strong>${esc(a.status)}</strong>${a.note ? ' – ' + esc(a.note) : ''}</div>` : ''}
+      ${a.status === 'Sæðingarhrútur' ? `<div class="notice">Sæðingarhrútur úr hrútaskrá · ${esc(a.horns || '')} · ${esc(a.note || '')}</div>` : ''}
       ${a.isLamb ? `<div class="notice">Lamb skráð í appinu – fætt ${esc(fmtIsDate(a.birth))}${a.lambNote ? ' · ' + esc(a.lambNote) : ''}</div>` : ''}
       ${opts.repeat ? `<div class="notice">Þegar skönnuð í þessari talningu kl. ${fmtTime(seen)}</div>` : ''}
       <div class="idrow"><span class="num">${esc(a.isLamb && a.num.startsWith('L-') ? 'Lamb' : a.num)}</span><span class="name">${esc(a.name || (a.isLamb ? '' : '(nafnlaus)'))}</span></div>
@@ -545,22 +546,33 @@
 
   const fangDlg = (() => {
     let resolveFn = null;
+    const ramBtn = ({ r, o, k }) => `
+          <button type="button" class="ramopt${k.length ? ' kin' : ''}" data-ram="${esc(r.num)}" data-grp="${esc(r.horns || '')}">
+            <span class="ramhead"><strong>${esc(label(r))}</strong><span class="gchip ${genoInfo(r.geno).cls}">${esc(r.geno || '–')}</span></span>
+            ${r.status === 'Sæðingarhrútur' ? `<span class="sub">${esc(r.horns || '')} · ${esc(r.note || '')}</span>` : ''}
+            <span class="sub">Lömb: ${esc(offspringText(o))}</span>
+            <span class="sub">${o.pR ? `<b>${o.pR}%</b> fá ARR${o.pRR ? ` · ${o.pRR}% RR` : ''}` : 'Ekkert lamb fær ARR'}${o.unknown ? ` · ${o.unknown}% óvíst` : ''}</span>
+            ${k.map(t => `<span class="kinwarn">⚠ ${esc(t)}</span>`).join('')}
+          </button>`;
+    const rank = (list, ewe) => list.map(r => ({ r, o: offspring(ewe.geno, r.geno), k: kinship(ewe, r.num) }))
+      .sort((a, b) => (a.k.length ? 1 : 0) - (b.k.length ? 1 : 0) || b.o.score - a.o.score);
     async function open(ewe) {
-      const rams = live.filter(a => a.sex === 'Hrútur').map(r => ({ r, o: offspring(ewe.geno, r.geno), k: kinship(ewe, r.num) }))
-        .sort((a, b) => (a.k.length ? 1 : 0) - (b.k.length ? 1 : 0) || b.o.score - a.o.score);
+      const rams = rank(live.filter(a => a.sex === 'Hrútur'), ewe);
+      const ai = rank(DATA.animals.filter(a => a.status === 'Sæðingarhrútur'), ewe);
       const prev = lastMating(ewe.num);
       const body = `
         ${prev ? `<div class="notice">Síðasta fang: ${esc(fmtIsDate(prev.date))} – ${esc(ramLabel(prev.ram))}. Ný skráning merkir að hún hafi gengið aftur.</div>` : ''}
         <div class="frow"><label class="fl">Dagsetning<input name="date" type="date" value="${isoToday()}" max="${isoToday()}"></label>
           <label class="fl">Aðferð<select name="method">${Object.entries(METHODS).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select></label></div>
-        <div class="label">Veldu hrút – raðað eftir vernd lamba gegn riðu</div>
-        <div class="ramlist">${rams.map(({ r, o, k }) => `
-          <button type="button" class="ramopt${k.length ? ' kin' : ''}" data-ram="${esc(r.num)}">
-            <span class="ramhead"><strong>${esc(label(r))}</strong><span class="gchip ${genoInfo(r.geno).cls}">${esc(r.geno || '–')}</span></span>
-            <span class="sub">Lömb: ${esc(offspringText(o))}</span>
-            <span class="sub">${o.pR ? `<b>${o.pR}%</b> fá ARR` : 'Ekkert lamb fær ARR'}${o.unknown ? ` · ${o.unknown}% óvíst` : ''}</span>
-            ${k.map(t => `<span class="kinwarn">⚠ ${esc(t)}</span>`).join('')}
-          </button>`).join('') || '<p class="hint">Engir hrútar á lífi í gögnunum.</p>'}</div>
+        <div class="seg ramsrc">
+          <button type="button" class="segbtn active" data-src="own">Hrútar á búinu (${rams.length})</button>
+          ${ai.length ? `<button type="button" class="segbtn" data-src="ai">Sæðingarhrútar (${ai.length})</button>` : ''}
+        </div>
+        <div class="label">Raðað eftir vernd lamba gegn riðu – skyldir hrútar neðst</div>
+        <div class="ramlist" data-list="own">${rams.map(ramBtn).join('') || '<p class="hint">Engir hrútar á lífi í gögnunum.</p>'}</div>
+        ${ai.length ? `<div class="ramlist" data-list="ai" hidden>
+          <div class="chips aifilter">${['Allir', 'Hyrndur', 'Kollóttur', 'Feldhrútur', 'Forystuhrútur'].map((g, i) => `<button type="button" data-f="${g}" class="${i ? '' : 'on'}">${g === 'Allir' ? 'Allir' : g.replace('ur', 'ir').replace('Feldhrútir', 'Feld').replace('Forystuhrútir', 'Forystu')}</button>`).join('')}</div>
+          ${ai.map(ramBtn).join('')}</div>` : ''}
         <label class="fl">Eða annar hrútur / sæðingarhrútur<input name="ramfree" placeholder="t.d. nafn sæðingarhrúts"></label>
         <label class="fl">Athugasemd<input name="note" placeholder="Valfrjálst"></label>
         <p class="err" id="fangErr"></p>`;
@@ -574,7 +586,19 @@
         dlg.querySelectorAll('.ramopt').forEach(x => x.classList.toggle('on', x === b));
       }));
       dlg.querySelector('[name=ramfree]').addEventListener('input', () => { chosen = ''; dlg.querySelectorAll('.ramopt').forEach(x => x.classList.remove('on')); });
-      dlg.querySelector('[name=method]').value = prev && prev.method ? prev.method : 'natturulegt';
+      const showSrc = src => {
+        dlg.querySelectorAll('.ramsrc .segbtn').forEach(x => x.classList.toggle('active', x.dataset.src === src));
+        dlg.querySelectorAll('.ramlist').forEach(x => { x.hidden = x.dataset.list !== src; });
+      };
+      dlg.querySelectorAll('.ramsrc .segbtn').forEach(b => b.addEventListener('click', () => showSrc(b.dataset.src)));
+      dlg.querySelectorAll('.aifilter [data-f]').forEach(b => b.addEventListener('click', () => {
+        dlg.querySelectorAll('.aifilter [data-f]').forEach(x => x.classList.toggle('on', x === b));
+        dlg.querySelectorAll('[data-list=ai] .ramopt').forEach(x => { x.hidden = b.dataset.f !== 'Allir' && x.dataset.grp !== b.dataset.f; });
+      }));
+      const methodSel = dlg.querySelector('[name=method]');
+      methodSel.addEventListener('change', () => { if (methodSel.value === 'saeding' && ai.length) showSrc('ai'); else if (methodSel.value !== 'saeding') showSrc('own'); });
+      methodSel.value = prev && prev.method ? prev.method : 'natturulegt';
+      if (methodSel.value === 'saeding' && ai.length) showSrc('ai');
       return new Promise(resolve => {
         dlg.onclose = () => {
           if (dlg.returnValue !== 'ok') return resolve(null);
@@ -675,7 +699,7 @@
     const dlg = $('#lambDlg');
     let state = null;
     const blank = () => ({ sex: '', num: '', eid: '', note: '' });
-    const rams = () => DATA.animals.filter(a => a.sex === 'Hrútur' && a.status === 'Lifandi').map(label);
+    const rams = () => DATA.animals.filter(a => a.sex === 'Hrútur' && (a.status === 'Lifandi' || a.status === 'Sæðingarhrútur')).map(label);
 
     function readDom() {
       if (!state) return;

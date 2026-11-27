@@ -137,6 +137,10 @@ label.fl { display: grid; gap: 4px; font-size: 13px; color: var(--muted); }
 .ramopt.on { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent); }
 .ramopt.kin { border-color: var(--bad); }
 .ramopt .sub { font-size: 13px; color: var(--muted); }
+.ramopt[hidden], .ramlist[hidden] { display: none; }
+.ramsrc .segbtn { font-size: 14px; padding: 8px 6px; }
+.aifilter { position: sticky; top: 0; background: var(--surface); padding-bottom: 6px; z-index: 1; }
+.aifilter button { padding: 6px 10px; font-size: 13px; }
 .ramopt .sub b { color: var(--ok); }
 .ramhead { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 .kinwarn { color: var(--bad); font-size: 13px; font-weight: 600; }
