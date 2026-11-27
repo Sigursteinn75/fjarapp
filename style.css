@@ -124,6 +124,8 @@ dialog h3 { margin: 0; }
 .sync.off { background: var(--none-soft); color: var(--muted); }
 button.link2 { background: none; color: var(--accent); padding: 0; font-size: 12px; text-decoration: underline; }
 .foot .secondary { padding: 6px 10px; font-size: 13px; }
+.foot .ver { font-size: 11px; opacity: .8; }
+.foot .ver strong { color: var(--bad); }
 label.fl { display: grid; gap: 4px; font-size: 13px; color: var(--muted); }
 
 /* Fengitími */

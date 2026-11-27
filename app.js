@@ -19,6 +19,8 @@
 
   // ---------- Hjálparföll ----------
   const $ = s => document.querySelector(s);
+  const on = (s, ev, fn) => { const el = document.querySelector(s); if (el) el.addEventListener(ev, fn); else console.warn('Vantar ' + s); };
+  const APP_VERSION = '2026-11-27d';
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const p2 = n => String(n).padStart(2, '0');
   const fmtTime = ts => { const d = new Date(ts); return `${p2(d.getHours())}:${p2(d.getMinutes())}`; };
@@ -392,7 +394,7 @@
   }
 
   // ---------- Leit ----------
-  $('#searchForm').addEventListener('submit', e => {
+  on('#searchForm', 'submit', e => {
     e.preventDefault();
     const q = $('#searchInput').value.trim();
     if (!q) return;
@@ -606,7 +608,7 @@
     document.querySelectorAll('.fangseg').forEach(x => x.classList.toggle('active', x === b));
     renderFang();
   }));
-  $('#exportFang').addEventListener('click', () => {
+  on('#exportFang', 'click', () => {
     const q = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
     const lines = ['Ær;Nafn;Arfgerð ær;Hrútur;Arfgerð hrúts;Dagsetning;Aðferð;Áætlaður burður;Athugasemd;Skráð af'];
     for (const m of matings.slice().sort((a, b) => a.date.localeCompare(b.date))) {
@@ -729,7 +731,7 @@
       ops.delBirth(btn.dataset.delb); renderBirths();
     }));
   }
-  $('#exportBirths').addEventListener('click', () => {
+  on('#exportBirths', 'click', () => {
     const q = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
     const lines = ['Fæðingardagur;Móðir;Faðir;Lamb nr.;Burður;Kyn;Lambanúmer;Örmerki;Athugasemd lambs;Athugasemd burðar;Skráð'];
     for (const b of births) b.lambs.forEach((l, i) => lines.push([fmtIsDate(b.date), b.dam, b.sire, i + 1, b.lambs.length,
@@ -750,7 +752,7 @@
     document.querySelectorAll('.segbtn').forEach(x => x.classList.toggle('active', x === b));
     renderCount();
   }));
-  $('#newSession').addEventListener('click', () => {
+  on('#newSession', 'click', () => {
     if (Object.keys(session.scanned).length && !confirm(mode === 'cloud' ? 'Byrja nýja talningu? Hún gildir fyrir alla síma.' : 'Byrja nýja talningu? Núverandi talning hreinsast.')) return;
     ops.newSession(); updateBadge(); renderCount();
   });
@@ -789,7 +791,7 @@
       ops.delEvent(b.dataset.del); renderEvents();
     }));
   }
-  $('#exportEvents').addEventListener('click', () => {
+  on('#exportEvents', 'click', () => {
     const q = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
     const lines = ['Tími;Fjárvísnúmer;Nafn;EID;Tegund;Gildi;Skráð af'];
     for (const e of events.slice().sort((a, b) => a.ts - b.ts)) {
@@ -809,7 +811,7 @@
     $('#btDot').className = 'dot' + (state === 'on' ? ' on' : state === 'busy' ? ' busy' : '');
     $('#btLabel').textContent = text;
   }
-  $('#btConnect').addEventListener('click', async () => {
+  on('#btConnect', 'click', async () => {
     if (device && device.gatt.connected) { device.gatt.disconnect(); return; }
     if (!navigator.bluetooth) {
       alert('Þessi vafri styður ekki Bluetooth.\n\nÁ iPhone: opnaðu appið í vafranum „Bluefy“ (ókeypis í App Store).\nÁ tölvu: notaðu Chrome eða Edge.');
@@ -890,7 +892,8 @@
       ? `<span id="syncStatus" class="sync ok">Samstillt</span> Innskráð(ur): <strong>${esc(userEmail)}</strong> · <button type="button" class="link2" id="btnLogout">Skrá út</button>`
       : `<span class="sync off">Aðeins í þessu tæki</span> <button type="button" class="secondary" id="btnLogin">Skrá inn í sameiginleg gögn</button>`;
     foot.innerHTML = `${who}<div>${DATA.animals.length ? `Gögn: ${esc(DATA.source)} (${esc(DATA.updated)}) · ${live.length} lifandi gripir` : ''}
-      ${(mode === 'cloud' || !window.FJAR_DATA) ? ' · <button type="button" class="link2" id="loadData">Uppfæra gögn úr Fjárvís</button>' : ''}</div>`;
+      ${(mode === 'cloud' || !window.FJAR_DATA) ? ' · <button type="button" class="link2" id="loadData">Uppfæra gögn úr Fjárvís</button>' : ''}</div>
+      <div class="ver">Útgáfa ${APP_VERSION}${document.body.dataset.version !== APP_VERSION ? ' · <strong>síðan er úrelt – endurhlaððu</strong>' : ''}</div>`;
     const bl = $('#btnLogin'); if (bl) bl.addEventListener('click', login);
     const bo = $('#btnLogout'); if (bo) bo.addEventListener('click', logout);
     const ld = $('#loadData'); if (ld) ld.addEventListener('click', () => fileInput.click());
