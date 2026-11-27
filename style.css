@@ -115,6 +115,17 @@ dialog h3 { margin: 0; }
 .chips button { background: var(--surface); color: var(--ink); border: 1px solid var(--line); }
 .chips button.on { background: var(--accent); color: #fff; border-color: var(--accent); }
 
+/* Innskráning og samstilling */
+.foot { display: grid; gap: 6px; justify-items: center; }
+.sync { display: inline-block; font-size: 12px; font-weight: 600; padding: 2px 8px; border-radius: 999px; margin-right: 6px; }
+.sync.ok { background: var(--ok-soft); color: var(--ok); }
+.sync.busy { background: var(--warn-soft); color: var(--warn); }
+.sync.warn { background: var(--bad-soft); color: var(--bad); }
+.sync.off { background: var(--none-soft); color: var(--muted); }
+button.link2 { background: none; color: var(--accent); padding: 0; font-size: 12px; text-decoration: underline; }
+.foot .secondary { padding: 6px 10px; font-size: 13px; }
+label.fl { display: grid; gap: 4px; font-size: 13px; color: var(--muted); }
+
 /* Burðarskráning */
 .birthbtn { background: var(--brand); }
 .lambdlg { width: min(96vw, 480px); max-height: 92vh; }
