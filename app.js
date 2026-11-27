@@ -20,7 +20,7 @@
   // ---------- Hjálparföll ----------
   const $ = s => document.querySelector(s);
   const on = (s, ev, fn) => { const el = document.querySelector(s); if (el) el.addEventListener(ev, fn); else console.warn('Vantar ' + s); };
-  const APP_VERSION = '2026-11-27m';
+  const APP_VERSION = '2026-11-27n';
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const p2 = n => String(n).padStart(2, '0');
   const fmtTime = ts => { const d = new Date(ts); return `${p2(d.getHours())}:${p2(d.getMinutes())}`; };
@@ -1222,7 +1222,9 @@
         if (pending()) { alert('Ekkert netsamband – gögnin sendast þegar samband kemst á.'); return; }
         await loadCloud(); refreshUi(true);
         const aiNow = aiRams.length;
-        alert(`Komið í sameiginlega gagnagrunninn:\n• ${nOwn} gripir úr Fjárvís\n• ${nAi} sæðingarhrútar í skránni (${aiNow} í grunninum)\n\nSkrá: ${obj.source} (${obj.updated})${nAi ? '' : '\n\nATH: Engir sæðingarhrútar í þessari skrá – er þetta nýjasta útgáfan af fjarapp-gogn.json?'}`);
+        const nDeadFile = obj.animals.filter(a => a.status && a.status !== 'Lifandi').length;
+        const nDeadDb = DATA.animals.filter(a => a.status && a.status !== 'Lifandi').length;
+        alert(`Komið í sameiginlega gagnagrunninn:\n• ${nOwn} gripir úr Fjárvís (${nOwn - nDeadFile} lifandi, ${nDeadFile} dauðir)\n• Í grunninum núna: ${live.length} lifandi og ${nDeadDb} dauðir\n• ${nAi} sæðingarhrútar í skránni (${aiNow} í grunninum)\n\nSkrá: ${obj.source} (${obj.updated})${nAi ? '' : '\n\nATH: Engir sæðingarhrútar í þessari skrá – er þetta nýjasta útgáfan af fjarapp-gogn.json?'}`);
       } else {
         if (!store.set('data', obj)) throw new Error('Tókst ekki að vista í tækinu');
         alert(`Hlóð inn ${obj.animals.length} gripum (${obj.source}, ${obj.updated}).`);
