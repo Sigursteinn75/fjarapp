@@ -115,6 +115,55 @@ dialog h3 { margin: 0; }
 .chips button { background: var(--surface); color: var(--ink); border: 1px solid var(--line); }
 .chips button.on { background: var(--accent); color: #fff; border-color: var(--accent); }
 
+/* Neðri stika */
+.tabs.bottomnav { position: fixed; top: auto; bottom: 0; left: 0; right: 0; z-index: 6; display: flex; justify-content: space-around; align-items: flex-end;
+  gap: 0; padding: 6px 4px calc(8px + env(safe-area-inset-bottom)); background: var(--surface); border-top: 1px solid var(--line); border-bottom: 0; overflow: visible; }
+.bottomnav .tab { flex: 1; display: grid; justify-items: center; gap: 2px; padding: 6px 2px; background: transparent; color: var(--muted); font-size: 11px; position: relative; border-radius: 10px; }
+.bottomnav .tab svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.bottomnav .tab.active { background: transparent; color: var(--accent); font-weight: 600; }
+.bottomnav .scanbtn { flex: 0 0 64px; height: 64px; border-radius: 50%; background: var(--brand); color: #fff; margin-top: -30px; border: 4px solid var(--surface); display: grid; place-items: center; }
+.bottomnav .scanbtn svg { width: 28px; height: 28px; }
+.bottomnav .scanbtn.active { background: var(--accent); color: #fff; }
+.bottomnav .badge { position: absolute; top: 2px; right: 18%; font-size: 10px; min-width: 16px; }
+main { padding-bottom: 12px; }
+.foot { padding-bottom: 110px; }
+
+/* Upphafssíða */
+.hero { background: var(--brand); color: #e1f5ee; border-radius: 16px; padding: 16px; margin-bottom: 12px; }
+.hero .top { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 13px; color: #9fe1cb; }
+.hero h2 { margin: 6px 0 12px; font-size: 24px; color: #fff; }
+.hero h2 button { background: none; color: inherit; padding: 0; font: inherit; }
+.hero .counts { display: flex; justify-content: space-between; align-items: flex-end; gap: 10px; }
+.hero .big { font-size: 34px; font-weight: 800; line-height: 1; color: #fff; }
+.hero .sub2 { font-size: 12px; color: #9fe1cb; }
+.hero .mini { display: flex; gap: 14px; text-align: center; }
+.hero .mini b { display: block; font-size: 18px; color: #fff; }
+.hero .chip { font-size: 11px; padding: 2px 8px; border-radius: 999px; background: rgba(255,255,255,.14); color: #e1f5ee; white-space: nowrap; }
+.hgrid { display: grid; gap: 10px; }
+.hcard { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 12px 14px; }
+.hcard.feature { border: 2px solid var(--accent); }
+.hcard .hrow { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.hcard h3 { margin: 0; font-size: 15px; }
+.hcard .lbl { font-size: 12px; color: var(--muted); }
+.hcard .num2 { font-size: 26px; font-weight: 800; }
+.bar { height: 9px; background: var(--none-soft); border-radius: 5px; overflow: hidden; margin-top: 6px; }
+.bar > div { height: 100%; background: var(--accent); }
+.stack { display: flex; height: 16px; border-radius: 5px; overflow: hidden; margin-top: 10px; }
+.legend { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px 8px; margin-top: 8px; font-size: 12px; color: var(--muted); }
+.legend i { display: inline-block; width: 9px; height: 9px; border-radius: 2px; margin-right: 4px; }
+.tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.tile { text-align: left; background: var(--surface); color: var(--ink); border: 1px solid var(--line); border-radius: 14px; padding: 12px 14px; display: grid; gap: 2px; }
+.tile .num2 { font-size: 24px; font-weight: 800; }
+.tile .num2.bad { color: var(--bad); }
+.todo { display: grid; }
+.todo button { display: flex; justify-content: space-between; align-items: center; background: transparent; color: var(--ink); border-top: 1px solid var(--line); border-radius: 0; padding: 10px 0; text-align: left; }
+.todo button:first-child { border-top: 0; }
+.cnt { font-size: 12px; font-weight: 700; padding: 2px 9px; border-radius: 999px; }
+.cnt.warn { background: var(--warn-soft); color: var(--warn); } .cnt.bad { background: var(--bad-soft); color: var(--bad); } .cnt.none { background: var(--none-soft); color: var(--muted); } .cnt.ok { background: var(--ok-soft); color: var(--ok); }
+.feed li { font-size: 14px; }
+.menu { display: grid; gap: 8px; }
+.menu button { text-align: left; background: var(--surface); color: var(--ink); border: 1px solid var(--line); padding: 14px; display: flex; justify-content: space-between; }
+
 /* Innskráning og samstilling */
 .foot { display: grid; gap: 6px; justify-items: center; }
 .sync { display: inline-block; font-size: 12px; font-weight: 600; padding: 2px 8px; border-radius: 999px; margin-right: 6px; }

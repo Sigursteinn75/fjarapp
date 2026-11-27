@@ -6,9 +6,9 @@
   <meta name="theme-color" content="#1f3a2b">
   <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
   <title>Fjárapp</title>
-  <link rel="stylesheet" href="style.css?v=2026-11-27h">
+  <link rel="stylesheet" href="style.css?v=2026-11-27i">
 </head>
-<body data-version="2026-11-27h">
+<body data-version="2026-11-27i">
   <header class="topbar">
     <div class="brand">Fjárapp</div>
     <button id="btConnect" class="bt" type="button">
@@ -16,18 +16,20 @@
     </button>
   </header>
 
-  <nav class="tabs" role="tablist">
-    <button class="tab active" data-tab="scan" type="button">Skönnun</button>
-    <button class="tab" data-tab="count" type="button">Talning <span class="badge" id="countBadge">0</span></button>
-    <button class="tab" data-tab="fang" type="button">Fang</button>
-    <button class="tab" data-tab="births" type="button">Burður</button>
-    <button class="tab" data-tab="alerts" type="button">Viðvaranir</button>
-    <button class="tab" data-tab="events" type="button">Atburðir</button>
+  <nav class="tabs bottomnav" aria-label="Valmynd">
+    <button class="tab active" data-tab="home" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg><span>Heim</span></button>
+    <button class="tab" data-tab="fang" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/></svg><span>Fang</span></button>
+    <button class="tab scanbtn" data-tab="scan" type="button" aria-label="Skanna"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3M4 12h16"/></svg></button>
+    <button class="tab" data-tab="births" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 14a5 5 0 0 0 10 0V9a5 5 0 0 0-10 0zM9 21h6M12 4V2"/></svg><span>Burður</span></button>
+    <button class="tab" data-tab="more" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h.01M12 12h.01M19 12h.01"/></svg><span>Meira</span><span class="badge" id="countBadge">0</span></button>
   </nav>
 
   <main>
+    <!-- Heim -->
+    <section id="tab-home" class="panel active"><div id="home"></div></section>
+
     <!-- Skönnun -->
-    <section id="tab-scan" class="panel active">
+    <section id="tab-scan" class="panel">
       <form id="searchForm" class="search" autocomplete="off">
         <input id="searchInput" type="search" placeholder="Leita: EID, númer eða nafn" aria-label="Leita að grip">
         <button type="submit">Finna</button>
@@ -131,6 +133,6 @@
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
   <script src="data.js"></script>
-  <script src="app.js?v=2026-11-27h"></script>
+  <script src="app.js?v=2026-11-27i"></script>
 </body>
 </html>
