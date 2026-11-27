@@ -20,7 +20,7 @@
   // ---------- Hjálparföll ----------
   const $ = s => document.querySelector(s);
   const on = (s, ev, fn) => { const el = document.querySelector(s); if (el) el.addEventListener(ev, fn); else console.warn('Vantar ' + s); };
-  const APP_VERSION = '2026-11-27d';
+  const APP_VERSION = '2026-11-27e';
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const p2 = n => String(n).padStart(2, '0');
   const fmtTime = ts => { const d = new Date(ts); return `${p2(d.getHours())}:${p2(d.getMinutes())}`; };
@@ -323,6 +323,18 @@
     const isEwe = a.sex === 'Ær' && a.status === 'Lifandi';
     const myBirths = births.filter(b => b.damNum === a.num || b.dam === label(a));
     const lm = isEwe ? lastMating(a.num) : null;
+    const lf = isEwe ? lastFetus(a.num) : null;
+    const lfN = lf ? Number(lf.value) : null;
+    const birthsSinceFetus = lf ? myBirths.filter(b => new Date(b.date + 'T23:59') >= new Date(lf.ts)) : [];
+    const lambsBorn = birthsSinceFetus.reduce((s, b) => s + b.lambs.length, 0);
+    const fetusBar = isEwe && fetusMode ? `<div class="fetusbar"><div class="label">Fósturtalning – ýttu á fjölda</div>
+        <div class="fetusbtns">${[0, 1, 2, 3, 4].map(n => `<button type="button" data-fetus="${n}" class="${lfN === n && lf && Date.now() - lf.ts < 864e5 ? 'on' : ''}">${n === 0 ? 'Geld' : n}</button>`).join('')}</div>
+        ${lf && Date.now() - lf.ts < 864e5 ? `<div class="saved">✓ Skráð: ${esc(FETUS_TEXT(lfN))} kl. ${fmtTime(lf.ts)}</div>` : ''}</div>` : '';
+    const fetusInfo = lf ? `<div class="fanginfo fetusinfo">
+        <div><strong>Fósturtalning ${esc(fmtDate(lf.ts))}:</strong> ${esc(FETUS_TEXT(lfN))}</div>
+        ${birthsSinceFetus.length && lambsBorn < lfN ? `<div class="watch">⚠ ${lambsBorn} af ${lfN} lömbum skráð – vantar lamb?</div>` : ''}
+        ${birthsSinceFetus.length && lambsBorn >= lfN ? `<div class="okline">✓ ${lambsBorn} lömb fædd</div>` : ''}
+      </div>` : '';
     const lmDays = lm ? daysSince(lm.date) : 0;
     const ramEwes = a.sex === 'Hrútur' ? live.filter(e => e.sex === 'Ær' && numOf((lastMating(e.num) || {}).ram) === a.num) : [];
     const fangInfo = lm ? `<div class="fanginfo">
@@ -333,6 +345,7 @@
       </div>` : '';
     card.className = 'card';
     card.innerHTML = `
+      ${fetusBar}
       ${al.length ? `<div class="alertbar">${al.map(t => `<div>⚠ ${esc(t)}</div>`).join('')}</div>` : ''}
       ${dead ? `<div class="notice bad"><strong>${esc(a.status)}</strong>${a.note ? ' – ' + esc(a.note) : ''}</div>` : ''}
       ${a.isLamb ? `<div class="notice">Lamb skráð í appinu – fætt ${esc(fmtIsDate(a.birth))}${a.lambNote ? ' · ' + esc(a.lambNote) : ''}</div>` : ''}
@@ -349,10 +362,12 @@
         <div><dt>Horn</dt><dd>${esc(a.horns || '–')}</dd></div>
       </dl>
       ${fangInfo}
+      ${fetusInfo}
       ${ramEwes.length ? `<div class="fanginfo"><strong>${ramEwes.length} ær fengnar</strong> af þessum hrút á fengitímanum.</div>` : ''}
       ${myBirths.length ? `<div class="recent"><h4>Burður skráður</h4><ul class="list">${myBirths.map(b => `<li><span>${esc(fmtIsDate(b.date))} · ${b.lambs.length} ${b.lambs.length === 1 ? 'lamb' : 'lömb'}<div class="sub">${b.lambs.map(l => esc(`${l.sex === 'H' ? 'hrútur' : 'gimbur'} ${l.num || '(ónúmerað)'}`)).join(' · ')}</div></span></li>`).join('')}</ul></div>` : ''}
       <div class="actions">
-        ${isEwe ? `<button type="button" data-act="fang" class="fangbtn">${lm ? 'Gekk aftur' : 'Skrá fang'}</button><button type="button" data-act="birth" class="birthbtn">Skrá burð</button>` : ''}
+        ${isEwe ? `<button type="button" data-act="fang" class="fangbtn">${lm ? 'Gekk aftur' : 'Skrá fang'}</button><button type="button" data-act="birth" class="birthbtn">Skrá burð</button>
+          <button type="button" data-act="fetus" class="fetusbtn wide">Fósturtalning${lf ? ` (${lfN === 0 ? 'geld' : lfN})` : ''}</button>` : ''}
         <button type="button" data-act="weight">Þyngd</button>
         <button type="button" data-act="score">Holdastig</button>
         <button type="button" data-act="med">Lyfjagjöf</button>
@@ -361,6 +376,12 @@
       </div>
       ${mine.length ? `<div class="recent"><h4>Síðustu atburðir</h4><ul class="list">${mine.map(e => `<li><span>${esc(typeLabel(e.type))}: <strong>${esc(e.value)}</strong></span><span class="sub">${fmtDT(e.ts)}${e.by && e.by !== userEmail ? ' · ' + esc(e.by.split('@')[0]) : ''}</span></li>`).join('')}</ul></div>` : ''}`;
     card.querySelectorAll('[data-act]').forEach(b => b.addEventListener('click', () => action(b.dataset.act)));
+    card.querySelectorAll('[data-fetus]').forEach(b => b.addEventListener('click', () => {
+      const prev = lastFetus(a.num);
+      if (prev && Date.now() - prev.ts < 864e5) ops.delEvent(prev.id); // leiðrétting sama dag skrifar yfir
+      ops.addEvent(a, 'fetus', b.dataset.fetus);
+      show(a, { quiet: true });
+    }));
     if (!opts.quiet) { if (al.length || dead) warnSignal(); flash(); }
   }
   // Hljóðmerki og titringur við viðvörun (iPhone styður ekki titring úr vafra, en hljóðið virkar).
@@ -410,7 +431,10 @@
   });
 
   // ---------- Atburðir og viðvaranir ----------
-  const TYPES = { weight: 'Þyngd (kg)', score: 'Holdastig', med: 'Lyfjagjöf', note: 'Athugasemd' };
+  const TYPES = { weight: 'Þyngd (kg)', score: 'Holdastig', med: 'Lyfjagjöf', note: 'Athugasemd', fetus: 'Fósturtalning' };
+  const FETUS_TEXT = n => ({ 0: 'Geld (engin fóstur)', 1: '1 fóstur', 2: '2 fóstur', 3: '3 fóstur', 4: '4 fóstur' }[n] || `${n} fóstur`);
+  const lastFetus = num => events.filter(e => e.num === num && e.type === 'fetus').sort((a, b) => b.ts - a.ts)[0];
+  let fetusMode = !!store.get('fetusMode', false); // talningarhamur í þessu tæki
   const typeLabel = t => TYPES[t] || t;
 
   async function action(act) {
@@ -418,6 +442,14 @@
     if (act === 'alert') return editAlerts(a);
     if (act === 'birth') return lambDlg.open(a);
     if (act === 'fang') return registerMating(a);
+    if (act === 'fetus') {
+      const lf = lastFetus(a.num);
+      const v = await dialog(`Fósturtalning – ${label(a)}`, `<div class="chips fetuschips">${[0, 1, 2, 3, 4].map(n => `<button type="button" data-v="${n}" class="${lf && lf.value === String(n) ? 'on' : ''}">${n === 0 ? 'Geld' : n}</button>`).join('')}</div><input name="v" type="hidden" value="${lf ? esc(lf.value) : ''}">`, true);
+      if (v == null || v === '') return;
+      ops.addEvent(a, 'fetus', v);
+      show(a, { quiet: true });
+      return;
+    }
     let body = '';
     if (act === 'weight') body = `<input name="v" type="number" inputmode="decimal" step="0.1" min="0" placeholder="kg" required>`;
     if (act === 'score') body = `<div class="chips">${['1', '1,5', '2', '2,5', '3', '3,5', '4', '4,5', '5'].map(s => `<button type="button" data-v="${s}">${s}</button>`).join('')}</div><input name="v" type="hidden">`;
@@ -577,7 +609,22 @@
     const ul = $('#fangList');
     const li = (e, sub, right = '') => `<li data-num="${esc(e.num)}"><span>${esc(label(e))} <span class="gchip ${genoInfo(e.geno).cls}">${esc(e.geno || '–')}</span><div class="sub">${sub}</div></span><span class="sub">${right}</span></li>`;
     let html = '';
-    if (fangMode === 'open') {
+    const tg = $('#fetusToggle');
+    if (tg) { tg.classList.toggle('on', fetusMode); tg.textContent = fetusMode ? 'Fósturtalningarhamur: KVEIKT' : 'Fósturtalningarhamur: slökkt'; }
+    if (fangMode === 'fetus') {
+      const counted = ewes.map(e => [e, lastFetus(e.num)]).filter(([, f]) => f);
+      const by = { 0: [], 1: [], 2: [], 3: [], 4: [] };
+      for (const [e, f] of counted) (by[Math.min(4, Number(f.value))] || by[4]).push([e, f]);
+      const expected = counted.reduce((s, [, f]) => s + Number(f.value), 0);
+      const pregnant = counted.length - by[0].length;
+      const notCounted = mated.filter(e => !lastFetus(e.num));
+      html = `<li class="fetussum"><div><strong>${counted.length}</strong> taldar · <strong>${expected}</strong> lömb væntanleg${pregnant ? ` · ${(expected / pregnant).toFixed(2).replace('.', ',')} lömb á fengna á` : ''}</div>
+          <div class="sub">Geldar ${by[0].length} · Einlembdar ${by[1].length} · Tvílembdar ${by[2].length} · Þrílembdar ${by[3].length}${by[4].length ? ` · Fjór+ ${by[4].length}` : ''}</div></li>`
+        + [[0, 'Geldar'], [3, 'Þrílembdar'], [4, 'Fjórlembdar eða fleiri'], [2, 'Tvílembdar'], [1, 'Einlembdar']].filter(([n]) => by[n].length).map(([n, t]) => `
+          <li class="grouphead"><strong>${t}</strong><span class="badge">${by[n].length}</span></li>
+          ${by[n].map(([e, f]) => li(e, `talið ${esc(fmtDate(f.ts))}`, lastMating(e.num) ? `burður ~${esc(fmtIsDate(addDays(lastMating(e.num).date, GESTATION)).slice(0, 5))}` : '')).join('')}`).join('')
+        + (notCounted.length ? `<li class="grouphead"><strong>Fengnar en ótaldar</strong><span class="badge">${notCounted.length}</span></li>${notCounted.map(e => li(e, 'ekki talin')).join('')}` : '');
+    } else if (fangMode === 'open') {
       html = unmated.map(e => li(e, esc(age(e)))).join('') || '<li class="empty">Allar ær fengnar!</li>';
     } else if (fangMode === 'ram') {
       const groups = new Map();
@@ -603,6 +650,10 @@
     ul.querySelectorAll('li[data-num]').forEach(x => x.addEventListener('click', () => { const a = byNum.get(x.dataset.num); if (a) { show(a, { quiet: true }); showTab('scan'); } }));
   }
   let fangMode = 'open';
+  on('#fetusToggle', 'click', () => {
+    fetusMode = !fetusMode; store.set('fetusMode', fetusMode); renderFang();
+    if (fetusMode) alert('Talningarhamur er kveiktur. Þegar ær er skönnuð birtast stórir hnappar 0–4 efst á spjaldinu – eitt ýt skráir fjöldann.');
+  });
   document.querySelectorAll('.fangseg').forEach(b => b.addEventListener('click', () => {
     fangMode = b.dataset.fang;
     document.querySelectorAll('.fangseg').forEach(x => x.classList.toggle('active', x === b));
@@ -610,10 +661,11 @@
   }));
   on('#exportFang', 'click', () => {
     const q = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
-    const lines = ['Ær;Nafn;Arfgerð ær;Hrútur;Arfgerð hrúts;Dagsetning;Aðferð;Áætlaður burður;Athugasemd;Skráð af'];
+    const lines = ['Ær;Nafn;Arfgerð ær;Hrútur;Arfgerð hrúts;Dagsetning;Aðferð;Áætlaður burður;Fósturtalning;Fóstur;Athugasemd;Skráð af'];
     for (const m of matings.slice().sort((a, b) => a.date.localeCompare(b.date))) {
-      const e = byNum.get(m.ewe) || {}, r = byNum.get(numOf(m.ram)) || {};
-      lines.push([m.ewe, e.name, e.geno, ramLabel(m.ram), r.geno, fmtIsDate(m.date), METHODS[m.method] || m.method, fmtIsDate(addDays(m.date, GESTATION)), m.note, m.by || ''].map(q).join(';'));
+      const e = byNum.get(m.ewe) || {}, r = byNum.get(numOf(m.ram)) || {}, f = lastFetus(m.ewe);
+      lines.push([m.ewe, e.name, e.geno, ramLabel(m.ram), r.geno, fmtIsDate(m.date), METHODS[m.method] || m.method, fmtIsDate(addDays(m.date, GESTATION)),
+        f ? fmtDate(f.ts) : '', f ? f.value : '', m.note, m.by || ''].map(q).join(';'));
     }
     downloadCsv(lines, `fang_${isoToday()}.csv`);
   });
@@ -669,7 +721,10 @@
       if (add) add.addEventListener('click', () => { readDom(); state.lambs.push(blank()); render(); });
     }
     function open(ewe) {
-      state = { dam: label(ewe), damNum: ewe.num, date: isoToday(), sire: '', note: '', lambs: [blank()] };
+      // Fjöldi lamba forfylltur úr fósturtalningu, og faðir úr síðasta fangi.
+      const lf = lastFetus(ewe.num), lm = lastMating(ewe.num);
+      const n = lf && Number(lf.value) > 0 ? Math.min(4, Number(lf.value)) : 1;
+      state = { dam: label(ewe), damNum: ewe.num, date: isoToday(), sire: lm && lm.ram ? ramLabel(lm.ram) : '', note: '', lambs: Array.from({ length: n }, blank) };
       dlg.querySelector('#lambTitle').textContent = `Burður – ${label(ewe)}`;
       render();
       api.active = true;
