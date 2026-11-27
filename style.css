@@ -226,6 +226,25 @@ select { font: inherit; color: var(--ink); background: var(--surface); border: 1
 .list li.fetussum { display: grid; gap: 4px; background: var(--info-soft); }
 .seg { flex-wrap: wrap; }
 
+/* Dagsetningar- og aðferðarhnappar */
+input, select, textarea { min-width: 0; max-width: 100%; }
+.frow > * { min-width: 0; }
+div.fl { font-size: 13px; color: var(--muted); margin-bottom: -4px; line-height: 1.4; }
+dialog { max-height: 92vh; max-height: 92dvh; }
+dialog form { max-height: 92vh; max-height: 92dvh; overflow-y: auto; }
+dialog .dlgbtns { position: sticky; bottom: -18px; background: var(--surface); padding: 10px 0 4px; margin-bottom: -4px; }
+.ramlist { max-height: 34vh; }
+.datechips, .methodchips { display: grid; gap: 6px; }
+.datechips { grid-template-columns: repeat(4, 1fr); }
+.methodchips { grid-template-columns: repeat(3, 1fr); }
+.datechips button, .methodchips button, .otherdate { padding: 12px 4px; font-size: 14px; font-weight: 600; text-align: center; border-radius: 10px;
+  background: var(--surface); color: var(--ink); border: 1px solid var(--line); }
+.lambdlg .otherdate { font-size: 14px; color: var(--ink); display: grid; gap: 0; }
+.lambdlg .otherdate.on { color: #fff; }
+.datechips button.on, .methodchips button.on, .otherdate.on { background: var(--accent); color: #fff; border-color: var(--accent); }
+.otherdate { position: relative; display: grid; place-items: center; overflow: hidden; cursor: pointer; line-height: 1.2; }
+.otherdate input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; border: 0; padding: 0; cursor: pointer; -webkit-appearance: none; appearance: none; }
+
 /* Burðarskráning */
 .birthbtn { background: var(--brand); }
 .lambdlg { width: min(96vw, 480px); max-height: 92vh; }

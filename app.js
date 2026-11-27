@@ -20,7 +20,7 @@
   // ---------- Hjálparföll ----------
   const $ = s => document.querySelector(s);
   const on = (s, ev, fn) => { const el = document.querySelector(s); if (el) el.addEventListener(ev, fn); else console.warn('Vantar ' + s); };
-  const APP_VERSION = '2026-11-27j';
+  const APP_VERSION = '2026-11-27k';
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const p2 = n => String(n).padStart(2, '0');
   const fmtTime = ts => { const d = new Date(ts); return `${p2(d.getHours())}:${p2(d.getMinutes())}`; };
@@ -728,6 +728,29 @@
   }
 
   const METHODS = { natturulegt: 'Náttúrulegt', saeding: 'Sæðing', hopur: 'Hópfang' };
+
+  // Dagsetning með einu ýti: Í dag / Í gær / Fyrradag / Annar dagur (dagatal aðeins ef þarf).
+  const isoMinus = n => { const d = new Date(); d.setDate(d.getDate() - n); return `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}`; };
+  function dateChipsHtml(value) {
+    const quick = [[0, 'Í dag'], [1, 'Í gær'], [2, 'Fyrradag']];
+    const isQuick = quick.some(([n]) => isoMinus(n) === value);
+    return `<div class="fl">Dagsetning</div>
+      <div class="chips datechips">${quick.map(([n, t]) => `<button type="button" data-d="${isoMinus(n)}" class="${isoMinus(n) === value ? 'on' : ''}">${t}</button>`).join('')}
+        <label class="otherdate${isQuick ? '' : ' on'}"><span>${isQuick ? 'Annar dagur' : esc(fmtIsDate(value))}</span><input type="date" name="dateother" max="${isoToday()}" value="${esc(value)}" aria-label="Velja annan dag"></label></div>
+      <input type="hidden" name="date" value="${esc(value)}">`;
+  }
+  function wireDateChips(root, onChange) {
+    const hidden = root.querySelector('[name=date]'), other = root.querySelector('[name=dateother]');
+    const set = (v, src) => {
+      hidden.value = v;
+      root.querySelectorAll('.datechips [data-d]').forEach(b => b.classList.toggle('on', b.dataset.d === v && src !== 'other'));
+      const lab = root.querySelector('.otherdate'); lab.classList.toggle('on', src === 'other');
+      lab.querySelector('span').textContent = src === 'other' ? fmtIsDate(v) : 'Annar dagur';
+      if (onChange) onChange(v);
+    };
+    root.querySelectorAll('.datechips [data-d]').forEach(b => b.addEventListener('click', () => set(b.dataset.d, 'quick')));
+    other.addEventListener('change', () => { if (other.value) set(other.value, 'other'); });
+  }
   const lastMating = num => matings.filter(m => m.ewe === num).sort((a, b) => (b.date + b.ts).localeCompare(a.date + a.ts))[0];
   const ramLabel = r => { const a = byNum.get(numOf(r)); return a ? label(a) : r; };
 
@@ -749,8 +772,10 @@
       const prev = lastMating(ewe.num);
       const body = `
         ${prev ? `<div class="notice">Síðasta fang: ${esc(fmtIsDate(prev.date))} – ${esc(ramLabel(prev.ram))}. Ný skráning merkir að hún hafi gengið aftur.</div>` : ''}
-        <div class="frow"><label class="fl">Dagsetning<input name="date" type="date" value="${isoToday()}" max="${isoToday()}"></label>
-          <label class="fl">Aðferð<select name="method">${Object.entries(METHODS).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select></label></div>
+        ${dateChipsHtml(isoToday())}
+        <div class="fl">Aðferð</div>
+        <div class="chips methodchips">${Object.entries(METHODS).map(([k, v]) => `<button type="button" data-m="${k}">${v}</button>`).join('')}</div>
+        <input type="hidden" name="method" value="natturulegt">
         <div class="seg ramsrc">
           <button type="button" class="segbtn active" data-src="own">Hrútar á búinu (${rams.length})</button>
           ${ai.length ? `<button type="button" class="segbtn" data-src="ai">Sæðingarhrútar (${ai.length})</button>` : ''}
@@ -782,10 +807,15 @@
         dlg.querySelectorAll('.aifilter [data-f]').forEach(x => x.classList.toggle('on', x === b));
         dlg.querySelectorAll('[data-list=ai] .ramopt').forEach(x => { x.hidden = b.dataset.f !== 'Allir' && x.dataset.grp !== b.dataset.f; });
       }));
-      const methodSel = dlg.querySelector('[name=method]');
-      methodSel.addEventListener('change', () => { if (methodSel.value === 'saeding' && ai.length) showSrc('ai'); else if (methodSel.value !== 'saeding') showSrc('own'); });
-      methodSel.value = prev && prev.method ? prev.method : 'natturulegt';
-      if (methodSel.value === 'saeding' && ai.length) showSrc('ai');
+      wireDateChips(dlg);
+      const methodIn = dlg.querySelector('[name=method]');
+      const setMethod = k => {
+        methodIn.value = k;
+        dlg.querySelectorAll('.methodchips [data-m]').forEach(b => b.classList.toggle('on', b.dataset.m === k));
+        if (k === 'saeding' && ai.length) showSrc('ai'); else showSrc('own');
+      };
+      dlg.querySelectorAll('.methodchips [data-m]').forEach(b => b.addEventListener('click', () => setMethod(b.dataset.m)));
+      setMethod(prev && prev.method ? prev.method : 'natturulegt');
       return new Promise(resolve => {
         dlg.onclose = () => {
           if (dlg.returnValue !== 'ok') return resolve(null);
@@ -903,8 +933,8 @@
     function render() {
       const n = state.lambs.length;
       dlg.querySelector('#lambBody').innerHTML = `
-        <div class="frow"><label>Fæðingardagur<input name="date" type="date" value="${esc(state.date)}" max="${isoToday()}"></label>
-          <label>Faðir (hrútur)<input name="sire" list="ramList" placeholder="Valfrjálst" value="${esc(state.sire)}"></label></div>
+        ${dateChipsHtml(state.date).replace('>Dagsetning<', '>Fæðingardagur<')}
+        <label>Faðir (hrútur)<input name="sire" list="ramList" placeholder="Valfrjálst" value="${esc(state.sire)}"></label>
         <datalist id="ramList">${rams().map(r => `<option value="${esc(r)}">`).join('')}</datalist>
         <div class="burdur">${['Einlembingur', 'Tvílembingur', 'Þrílembingur', 'Fjórlembingur'][n - 1] || n + ' lömb'}</div>
         ${state.lambs.map((l, i) => `
@@ -924,6 +954,7 @@
         <label>Athugasemd um burðinn<input name="bnote" placeholder="t.d. hjálpað við burð" value="${esc(state.note)}"></label>
         <p class="hint small">Skannaðu gula hnappinn með stafnum – númerið fer sjálfkrafa í næsta tóma örmerkjareit.</p>
         <p class="err" id="lambErr"></p>`;
+      wireDateChips(dlg.querySelector('#lambBody'), v => { state.date = v; });
       dlg.querySelectorAll('[data-sex]').forEach(b => b.addEventListener('click', () => {
         readDom(); state.lambs[Number(b.closest('.lamb').dataset.i)].sex = b.dataset.sex; render();
       }));
