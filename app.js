@@ -20,7 +20,7 @@
   // ---------- Hjálparföll ----------
   const $ = s => document.querySelector(s);
   const on = (s, ev, fn) => { const el = document.querySelector(s); if (el) el.addEventListener(ev, fn); else console.warn('Vantar ' + s); };
-  const APP_VERSION = '2026-11-27g';
+  const APP_VERSION = '2026-11-27h';
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const p2 = n => String(n).padStart(2, '0');
   const fmtTime = ts => { const d = new Date(ts); return `${p2(d.getHours())}:${p2(d.getMinutes())}`; };
@@ -56,6 +56,8 @@
   let births = [];         // [ { id, ts, dam, damNum, sire, date, note, lambs: [ { sex, num, eid, note } ] } ]
   let session = null;      // { id, name, started, scanned: { num: ts } }
   let matings = [];        // [ { id, ts, ewe, ram, date, method, note, by } ]  (fang)
+  let aiRams = [];         // sæðingarhrútar: [ { num, name, group, region, geno, prp, isNew } ]
+  let aiAnimals = [];      // sömu hrútar á sama formi og gripir (til leitar, fangs og útreikninga)
   const byEid = new Map(), byNum = new Map();
   let live = [];
 
@@ -68,6 +70,10 @@
         color: '', horns: '', status: 'Lamb', geno: '', birth: b.date, lambNote: l.note || '' };
       byNum.set(a.num, a); if (a.eid) byEid.set(normEid(a.eid), a);
     });
+    aiAnimals = aiRams.filter(r => !byNum.has(r.num)).map(r => ({ eid: '', num: r.num, name: r.name, year: '20' + r.num.slice(0, 2), sex: 'Hrútur',
+      sire: '', dam: '', color: '', horns: r.group || '', status: 'Sæðingarhrútur', geno: r.geno || '', prp: r.prp || '',
+      note: `${r.region || ''}${r.isNew ? ' · nýr' : ''}` }));
+    for (const a of aiAnimals) byNum.set(a.num, a);
     live = DATA.animals.filter(a => a.status === 'Lifandi');
   }
   const newSessionObj = () => { const now = new Date(); return { id: uid(), name: `Talning ${fmtDate(now)} kl. ${fmtTime(now)}`, started: now.getTime(), scanned: {} }; };
@@ -80,6 +86,8 @@
     events = store.get('events', []).map(e => e.id ? e : { ...e, id: uid() });
     births = store.get('births', []);
     matings = store.get('matings', []);
+    aiRams = DATA.ai || [];
+    DATA.animals = DATA.animals.filter(a => a.status !== 'Sæðingarhrútur'); // eldri gagnaskrár höfðu þá með gripum
     session = store.get('session', null) || newSessionObj();
     if (!session.id) session.id = uid();
     rebuildIndex();
@@ -125,6 +133,8 @@
         ok(await sb.from('talningar').update({ lokid: true }).eq('lokid', false));
         return ok(await sb.from('talningar').insert(p));
       case 'scan.add': return ok(await sb.from('talning_skannar').upsert(p, { onConflict: 'talning_id,num', ignoreDuplicates: true }));
+      case 'ai.upsert':
+        return ok(await sb.from('saedingarhrutar').upsert(p.rows, { onConflict: 'num' }));
       case 'gripir.upsert':
         for (let i = 0; i < p.rows.length; i += 500) ok(await sb.from('gripir').upsert(p.rows.slice(i, i + 500), { onConflict: 'num' }));
         return;
@@ -162,6 +172,10 @@
 
   async function loadCloud() {
     const q = async b => { const r = await b; if (r.error) throw r.error; return r.data; };
+    // Sæðingarhrútar: sér tafla. Ef hún er ekki til enn (SQL ekki keyrt) heldur appið áfram án þeirra.
+    const sr = await sb.from('saedingarhrutar').select('*').eq('virkur', true).order('num');
+    aiRams = sr.error ? [] : sr.data.map(r => ({ num: r.num, name: r.nafn, group: r.hornalag || '', region: r.stod || '', geno: r.arfgerd || '', prp: r.prp || '', isNew: !!r.nyr }));
+    if (sr.error) console.warn('saedingarhrutar:', sr.error.message);
     const [gr, vi, at, bu, ta, fa] = await Promise.all([
       q(sb.from('gripir').select('*').limit(5000)),
       q(sb.from('vidvaranir').select('num,texti').eq('eytt', false)),
@@ -172,7 +186,7 @@
     ]);
     matings = fa.map(r => ({ id: r.client_id || r.id, ts: Date.parse(r.skrad_tima), ewe: r.aer, ram: r.hrutur || '', date: r.dagsetning,
       method: r.adferd || '', note: r.athugasemd || '', by: r.skrad_af }));
-    DATA = { animals: gr.map(fromRow), source: gr[0]?.heimild || 'Sameiginlegur gagnagrunnur', updated: gr.reduce((m, r) => r.uppfaert > m ? r.uppfaert : m, '').slice(0, 16).replace('T', ' ') };
+    DATA = { animals: gr.map(fromRow).filter(a => a.status !== 'Sæðingarhrútur'), source: gr[0]?.heimild || 'Sameiginlegur gagnagrunnur', updated: gr.reduce((m, r) => r.uppfaert > m ? r.uppfaert : m, '').slice(0, 16).replace('T', ' ') };
     const tmp = new Map(DATA.animals.map(a => [a.num, a]));
     alerts = {}; for (const r of vi) (alerts[r.num] = alerts[r.num] || []).push(r.texti);
     events = at.map(r => ({ id: r.client_id || r.id, ts: Date.parse(r.skrad_tima), num: r.num, eid: r.eid, type: r.tegund, value: r.gildi, by: r.skrad_af }));
@@ -194,7 +208,7 @@
       if (op.k === 'fang.add' && !matings.some(m => m.id === op.p.client_id)) matings.push({ id: op.p.client_id, ts: Date.parse(op.p.skrad_tima), ewe: op.p.aer, ram: op.p.hrutur || '', date: op.p.dagsetning, method: op.p.adferd || '', note: op.p.athugasemd || '' });
     }
     rebuildIndex();
-    store.set('cloudcache', { DATA, alerts, events, births, session, matings });
+    store.set('cloudcache', { DATA, alerts, events, births, session, matings, aiRams });
   }
 
   const reloadCloud = debounce(async () => {
@@ -206,7 +220,7 @@
   async function enterCloud(email) {
     mode = 'cloud'; userEmail = email;
     const cache = store.get('cloudcache', null);
-    if (cache) { ({ DATA, alerts, events, births, session } = cache); matings = cache.matings || []; rebuildIndex(); refreshUi(true); }
+    if (cache) { ({ DATA, alerts, events, births, session } = cache); matings = cache.matings || []; aiRams = cache.aiRams || []; rebuildIndex(); refreshUi(true); }
     setSync('busy', 'Sæki gögn…');
     try { await loadCloud(); } catch (err) {
       setSync('warn', /permission|42501|JWT/i.test(err.message) ? 'Netfangið er ekki á notendalista' : 'Næ ekki í gagnagrunn');
@@ -558,7 +572,7 @@
       .sort((a, b) => (a.k.length ? 1 : 0) - (b.k.length ? 1 : 0) || b.o.score - a.o.score);
     async function open(ewe) {
       const rams = rank(live.filter(a => a.sex === 'Hrútur'), ewe);
-      const ai = rank(DATA.animals.filter(a => a.status === 'Sæðingarhrútur'), ewe);
+      const ai = rank(aiAnimals, ewe);
       const prev = lastMating(ewe.num);
       const body = `
         ${prev ? `<div class="notice">Síðasta fang: ${esc(fmtIsDate(prev.date))} – ${esc(ramLabel(prev.ram))}. Ný skráning merkir að hún hafi gengið aftur.</div>` : ''}
@@ -699,7 +713,7 @@
     const dlg = $('#lambDlg');
     let state = null;
     const blank = () => ({ sex: '', num: '', eid: '', note: '' });
-    const rams = () => DATA.animals.filter(a => a.sex === 'Hrútur' && (a.status === 'Lifandi' || a.status === 'Sæðingarhrútur')).map(label);
+    const rams = () => [...DATA.animals.filter(a => a.sex === 'Hrútur' && a.status === 'Lifandi'), ...aiAnimals].map(label);
 
     function readDom() {
       if (!state) return;
@@ -931,20 +945,24 @@
     try {
       const obj = JSON.parse(await f.text());
       if (!Array.isArray(obj.animals) || !obj.animals.length) throw new Error('Engir gripir í skránni');
-      const nAi = obj.animals.filter(a => a.status === 'Sæðingarhrútur').length;
-      const nOwn = obj.animals.length - nAi;
+      obj.animals = obj.animals.filter(a => a.status !== 'Sæðingarhrútur'); // eldri skrár höfðu sæðingarhrúta með gripum
+      const nAi = (obj.ai || []).length;
+      const nOwn = obj.animals.length;
       if (mode === 'cloud') {
         const badBefore = store.get('outbox_villur', []).length;
         uploadAnimals(obj);
+        if (nAi) enqueue({ k: 'ai.upsert', p: { rows: obj.ai.map(r => ({ num: r.num, nafn: r.name, hornalag: r.group || null, stod: r.region || null,
+          arfgerd: r.geno || null, prp: r.prp || null, nyr: !!r.isNew, virkur: true, uppfaert: new Date().toISOString() })) } });
         setSync('busy', 'Sendi gripi…');
         // Bíða þar til sendingu er lokið, sækja svo gögnin aftur og staðfesta.
         const t0 = Date.now();
-        while (outbox.some(o => o.k === 'gripir.upsert') && Date.now() - t0 < 60000) await new Promise(r => setTimeout(r, 500));
+        const pending = () => outbox.some(o => o.k === 'gripir.upsert' || o.k === 'ai.upsert');
+        while (pending() && Date.now() - t0 < 60000) await new Promise(r => setTimeout(r, 500));
         const badAfter = store.get('outbox_villur', []);
-        if (badAfter.length > badBefore) { alert('Villa við að senda gripi í gagnagrunninn:\n' + badAfter[badAfter.length - 1].err); return; }
-        if (outbox.some(o => o.k === 'gripir.upsert')) { alert('Ekkert netsamband – gripirnir sendast þegar samband kemst á.'); return; }
+        if (badAfter.length > badBefore) { alert('Villa við að senda í gagnagrunninn:\n' + badAfter[badAfter.length - 1].err + (/saedingarhrutar/.test(badAfter[badAfter.length - 1].err) ? '\n\nHefur SQL-skráin fyrir sæðingarhrúta verið keyrð?' : '')); return; }
+        if (pending()) { alert('Ekkert netsamband – gögnin sendast þegar samband kemst á.'); return; }
         await loadCloud(); refreshUi(true);
-        const aiNow = DATA.animals.filter(a => a.status === 'Sæðingarhrútur').length;
+        const aiNow = aiRams.length;
         alert(`Komið í sameiginlega gagnagrunninn:\n• ${nOwn} gripir úr Fjárvís\n• ${nAi} sæðingarhrútar í skránni (${aiNow} í grunninum)\n\nSkrá: ${obj.source} (${obj.updated})${nAi ? '' : '\n\nATH: Engir sæðingarhrútar í þessari skrá – er þetta nýjasta útgáfan af fjarapp-gogn.json?'}`);
       } else {
         if (!store.set('data', obj)) throw new Error('Tókst ekki að vista í tækinu');

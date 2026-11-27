@@ -116,6 +116,20 @@ create table if not exists public.talning_skannar (
   primary key (talning_id, num)
 );
 
+-- ---------- Sæðingarhrútar (úr hrútaskrá sæðingastöðvanna) ----------
+create table if not exists public.saedingarhrutar (
+  num        text primary key,          -- t.d. 26-841
+  nafn       text not null,
+  hornalag   text,                      -- Hyrndur / Kollóttur / Feldhrútur / Forystuhrútur
+  stod       text,                      -- Suðurland / Vesturland
+  arfgerd    text,                      -- riðuarfgerð í kóða appsins, t.d. RR, R-, TH
+  prp        text,                      -- PrP-arfgerð eins og í hrútaskrá, t.d. ARR//AHQ
+  nyr        boolean not null default false,
+  hrutaskra  text,                      -- t.d. 2026-2027
+  virkur     boolean not null default true,  -- false þegar hrútur er ekki lengur á stöð
+  uppfaert   timestamptz not null default now()
+);
+
 -- ---------- Aðgangsheimildir fyrir appið (Data API) ----------
 -- Innskráðir notendur fá heimild á töflurnar; reglurnar hér fyrir neðan ráða svo hverjir sjá hvað.
 grant usage on schema public to anon, authenticated;
@@ -128,7 +142,7 @@ grant execute on function public.er_notandi() to authenticated;
 do $$
 declare t text;
 begin
-  foreach t in array array['gripir','atburdir','vidvaranir','burdur','lomb','fang','talningar','talning_skannar'] loop
+  foreach t in array array['gripir','atburdir','vidvaranir','burdur','lomb','fang','talningar','talning_skannar','saedingarhrutar'] loop
     execute format('alter table public.%I enable row level security', t);
     execute format('drop policy if exists notendur_allt on public.%I', t);
     execute format('create policy notendur_allt on public.%I for all to authenticated using (public.er_notandi()) with check (public.er_notandi())', t);
@@ -143,7 +157,7 @@ create policy notendur_lesa on public.notendur for select to authenticated using
 do $$
 declare t text;
 begin
-  foreach t in array array['atburdir','vidvaranir','burdur','lomb','fang','talning_skannar','gripir'] loop
+  foreach t in array array['atburdir','vidvaranir','burdur','lomb','fang','talning_skannar','gripir','saedingarhrutar'] loop
     begin
       execute format('alter publication supabase_realtime add table public.%I', t);
     exception when duplicate_object then null;
