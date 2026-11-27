@@ -23,6 +23,20 @@
   let alerts = store.get('alerts', {});     // { num: [ "texti", ... ] }
   let events = store.get('events', []);     // [ { ts, num, eid, type, value } ]
   let session = store.get('session', null); // { name, started, scanned: { num: ts } }
+  let births = store.get('births', []);     // [ { id, ts, dam, sire, date, note, lambs: [ { sex, num, eid, note } ] } ]
+
+  // Lömb sem skráð eru í appinu verða leitanleg og skannanleg eins og aðrir gripir.
+  const lambKey = (b, i) => b.lambs[i].num ? b.lambs[i].num : `L-${b.id}-${i + 1}`;
+  function indexLambs() {
+    for (const [k, a] of byNum) if (a.isLamb) { byNum.delete(k); if (a.eid) byEid.delete(normEid(a.eid)); }
+    for (const b of births) b.lambs.forEach((l, i) => {
+      const a = { isLamb: true, birthId: b.id, eid: l.eid || '', num: lambKey(b, i), name: l.num ? '' : `(lamb ${i + 1})`,
+        year: b.date ? b.date.slice(0, 4) : '', sex: l.sex === 'H' ? 'Hrútlamb' : 'Gimbur', dam: b.dam, sire: b.sire || '',
+        color: l.color || '', horns: '', status: 'Lamb', geno: '', birth: b.date, lambNote: l.note || '' };
+      byNum.set(a.num, a); if (a.eid) byEid.set(normEid(a.eid), a);
+    });
+  }
+  indexLambs();
 
   // ---------- Hjálparföll ----------
   const $ = s => document.querySelector(s);
@@ -31,9 +45,11 @@
   const fmtTime = ts => { const d = new Date(ts); return `${p2(d.getHours())}:${p2(d.getMinutes())}`; };
   const fmtDate = ts => { const d = new Date(ts); return `${p2(d.getDate())}.${p2(d.getMonth() + 1)}.${d.getFullYear()}`; };
   const fmtDT = ts => `${fmtDate(ts).slice(0, 5)} ${fmtTime(ts)}`;
+  const isoToday = () => { const d = new Date(); return `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}`; };
+  const fmtIsDate = s => s ? `${s.slice(8, 10)}.${s.slice(5, 7)}.${s.slice(0, 4)}` : '';
   const label = a => a ? `${a.num}${a.name ? ' ' + a.name : ''}` : '';
   if (!session) newSession(false);
-  const age = a => a.year ? `${new Date().getFullYear() - Number(a.year)} ára (f. ${a.year})` : '';
+  const age = a => a.isLamb && a.birth ? (d => `${d} ${d === 1 ? 'dags' : 'daga'} (f. ${fmtIsDate(a.birth)})`)(Math.max(0, Math.round((Date.now() - new Date(a.birth + 'T12:00')) / 864e5))) : a.year ? `${new Date().getFullYear() - Number(a.year)} ára (f. ${a.year})` : '';
 
   const ALLELE = { R: 'ARR (verndandi)', T: 'T137 (mögulega verndandi)', N: 'N138', C: 'C151', H: 'H154', '-': 'villigerð (engin vernd)', '?': 'óþekkt' };
   function genoInfo(g) {
@@ -55,6 +71,7 @@
     if (name === 'count') renderCount();
     if (name === 'alerts') renderAlerts();
     if (name === 'events') renderEvents();
+    if (name === 'births') renderBirths();
   }
 
   // ---------- Spjald ----------
@@ -71,14 +88,17 @@
     const g = genoInfo(a.geno);
     const al = alerts[a.num] || [];
     const seen = session.scanned[a.num];
-    const dead = a.status && a.status !== 'Lifandi';
+    const dead = a.status && !['Lifandi', 'Lamb'].includes(a.status);
     const mine = events.filter(e => e.num === a.num).slice(-5).reverse();
+    const isEwe = a.sex === 'Ær' && a.status === 'Lifandi';
+    const myBirths = births.filter(b => b.dam === label(a) || b.dam === a.num);
     card.className = 'card';
     card.innerHTML = `
       ${al.length ? `<div class="alertbar">${al.map(t => `<div>⚠ ${esc(t)}</div>`).join('')}</div>` : ''}
       ${dead ? `<div class="notice bad"><strong>${esc(a.status)}</strong>${a.note ? ' – ' + esc(a.note) : ''}</div>` : ''}
+      ${a.isLamb ? `<div class="notice">Lamb skráð í appinu – fætt ${esc(fmtIsDate(a.birth))}${a.lambNote ? ' · ' + esc(a.lambNote) : ''}</div>` : ''}
       ${opts.repeat ? `<div class="notice">Þegar skönnuð í þessari talningu kl. ${fmtTime(seen)}</div>` : ''}
-      <div class="idrow"><span class="num">${esc(a.num)}</span><span class="name">${esc(a.name || '(nafnlaus)')}</span></div>
+      <div class="idrow"><span class="num">${esc(a.isLamb && a.num.startsWith('L-') ? 'Lamb' : a.num)}</span><span class="name">${esc(a.name || (a.isLamb ? '' : '(nafnlaus)'))}</span></div>
       <div class="eid">${esc(a.eid || 'Ekkert örmerki')}</div>
       <div class="geno ${g.cls}"><span class="code">${esc(a.geno || '–')}</span><div><strong>Riðuarfgerð</strong><small>${esc(g.text)}</small></div></div>
       <dl class="facts">
@@ -89,7 +109,9 @@
         <div><dt>Litur</dt><dd>${esc(a.color || '–')}</dd></div>
         <div><dt>Horn</dt><dd>${esc(a.horns || '–')}</dd></div>
       </dl>
+      ${myBirths.length ? `<div class="recent"><h4>Burður skráður</h4><ul class="list">${myBirths.map(b => `<li><span>${esc(fmtIsDate(b.date))} · ${b.lambs.length} ${b.lambs.length === 1 ? 'lamb' : 'lömb'}<div class="sub">${b.lambs.map((l, i) => esc(`${l.sex === 'H' ? 'hrútur' : 'gimbur'} ${l.num || '(ónúmerað)'}`)).join(' · ')}</div></span></li>`).join('')}</ul></div>` : ''}
       <div class="actions">
+        ${isEwe ? '<button type="button" data-act="birth" class="wide birthbtn">Skrá burð</button>' : ''}
         <button type="button" data-act="weight">Þyngd</button>
         <button type="button" data-act="score">Holdastig</button>
         <button type="button" data-act="med">Lyfjagjöf</button>
@@ -121,6 +143,7 @@
   function handleEid(raw) {
     const eid = normEid(raw);
     if (eid.length < 10) return;
+    if (lambDlg.active) { lambDlg.fill(raw.trim()); return; } // burðarskráning opin: merkið fer í örmerkjareit
     const a = byEid.get(eid);
     showTab('scan');
     $('#searchResults').innerHTML = '';
@@ -154,6 +177,7 @@
   async function action(act) {
     const a = current; if (!a) return;
     if (act === 'alert') return editAlerts(a);
+    if (act === 'birth') return lambDlg.open(a);
     let body = '';
     if (act === 'weight') body = `<input name="v" type="number" inputmode="decimal" step="0.1" min="0" placeholder="kg" required>`;
     if (act === 'score') body = `<div class="chips">${['1', '1,5', '2', '2,5', '3', '3,5', '4', '4,5', '5'].map(s => `<button type="button" data-v="${s}">${s}</button>`).join('')}</div><input name="v" type="hidden">`;
@@ -202,6 +226,135 @@
       dlg.showModal();
       const f = body.querySelector('input:not([type=hidden]), textarea'); if (f) f.focus();
     });
+  }
+
+  // ---------- Burðarskráning ----------
+  const lambDlg = (() => {
+    const dlg = $('#lambDlg');
+    let state = null;
+    const blank = () => ({ sex: '', num: '', eid: '', note: '' });
+    const rams = () => DATA.animals.filter(a => a.sex === 'Hrútur' && a.status === 'Lifandi').map(label);
+
+    function readDom() {
+      if (!state) return;
+      state.date = dlg.querySelector('[name=date]').value;
+      state.sire = dlg.querySelector('[name=sire]').value.trim();
+      state.note = dlg.querySelector('[name=bnote]').value.trim();
+      dlg.querySelectorAll('.lamb').forEach((row, i) => {
+        const l = state.lambs[i];
+        l.num = row.querySelector('[name=num]').value.trim();
+        l.eid = row.querySelector('[name=eid]').value.trim();
+        l.note = row.querySelector('[name=note]').value.trim();
+      });
+    }
+    function render() {
+      const n = state.lambs.length;
+      dlg.querySelector('#lambBody').innerHTML = `
+        <div class="frow"><label>Fæðingardagur<input name="date" type="date" value="${esc(state.date)}" max="${isoToday()}"></label>
+          <label>Faðir (hrútur)<input name="sire" list="ramList" placeholder="Valfrjálst" value="${esc(state.sire)}"></label></div>
+        <datalist id="ramList">${rams().map(r => `<option value="${esc(r)}">`).join('')}</datalist>
+        <div class="burdur">${['Einlembingur', 'Tvílembingur', 'Þrílembingur', 'Fjórlembingur'][n - 1] || n + ' lömb'}</div>
+        ${state.lambs.map((l, i) => `
+          <fieldset class="lamb" data-i="${i}">
+            <legend>Lamb ${i + 1}${n > 1 ? ` <button type="button" class="link" data-rm="${i}">Fjarlægja</button>` : ''}</legend>
+            <div class="chips sexchips">
+              <button type="button" data-sex="H" class="${l.sex === 'H' ? 'on' : ''}">Hrútur</button>
+              <button type="button" data-sex="G" class="${l.sex === 'G' ? 'on' : ''}">Gimbur</button>
+            </div>
+            <div class="frow eidrow">
+              <label>Lambanúmer<input name="num" inputmode="numeric" placeholder="t.d. 1234" value="${esc(l.num)}"></label>
+              <label>Örmerki<input name="eid" inputmode="numeric" placeholder="Skannaðu merkið" value="${esc(l.eid)}"></label>
+            </div>
+            <label>Athugasemd<input name="note" placeholder="t.d. veikburða, vanið undir" value="${esc(l.note)}"></label>
+          </fieldset>`).join('')}
+        ${n < 4 ? '<button type="button" class="secondary" id="addLamb">+ Bæta við lambi</button>' : ''}
+        <label>Athugasemd um burðinn<input name="bnote" placeholder="t.d. hjálpað við burð" value="${esc(state.note)}"></label>
+        <p class="hint small">Skannaðu gula hnappinn með stafnum – númerið fer sjálfkrafa í næsta tóma örmerkjareit.</p>
+        <p class="err" id="lambErr"></p>`;
+      dlg.querySelectorAll('[data-sex]').forEach(b => b.addEventListener('click', () => {
+        readDom(); state.lambs[Number(b.closest('.lamb').dataset.i)].sex = b.dataset.sex; render();
+      }));
+      dlg.querySelectorAll('[data-rm]').forEach(b => b.addEventListener('click', () => { readDom(); state.lambs.splice(Number(b.dataset.rm), 1); render(); }));
+      const add = dlg.querySelector('#addLamb');
+      if (add) add.addEventListener('click', () => { readDom(); state.lambs.push(blank()); render(); });
+    }
+    function open(ewe) {
+      state = { dam: label(ewe), damNum: ewe.num, date: isoToday(), sire: '', note: '', lambs: [blank()] };
+      dlg.querySelector('#lambTitle').textContent = `Burður – ${label(ewe)}`;
+      render();
+      api.active = true;
+      dlg.showModal();
+    }
+    function fill(raw) {
+      const inputs = [...dlg.querySelectorAll('[name=eid]')];
+      const target = inputs.find(x => x === document.activeElement) || inputs.find(x => !x.value.trim());
+      if (!target) { dlg.querySelector('#lambErr').textContent = `Skannað: ${raw} – öll örmerkjareitir eru fullir.`; return; }
+      target.value = raw; target.classList.remove('pulse'); void target.offsetWidth; target.classList.add('pulse');
+      const next = inputs[inputs.indexOf(target) + 1]; if (next && !next.value) next.focus();
+    }
+    function validate() {
+      readDom();
+      if (!state.date) return 'Vantar fæðingardag.';
+      const seen = new Set();
+      for (const [i, l] of state.lambs.entries()) {
+        if (!l.sex) return `Veldu kyn á lambi ${i + 1}.`;
+        const e = normEid(l.eid);
+        if (l.eid && e.length !== 15) return `Örmerki lambs ${i + 1} á að vera 15 tölustafir.`;
+        if (e) {
+          if (seen.has(e)) return `Sama örmerki er á tveimur lömbum.`;
+          seen.add(e);
+          const owner = byEid.get(e);
+          if (owner) return `Örmerki lambs ${i + 1} er þegar á ${label(owner)}.`;
+        }
+        if (l.num && byNum.has(l.num) && !byNum.get(l.num).isLamb) return `Lambanúmer ${l.num} er þegar til.`;
+      }
+      return '';
+    }
+    const fmtEid = e => { const d = normEid(e); return d.length === 15 ? `${d.slice(0, 3)} ${d.slice(3)}` : e; };
+    dlg.querySelector('#lambSave').addEventListener('click', e => {
+      e.preventDefault();
+      const err = validate();
+      if (err) { dlg.querySelector('#lambErr').textContent = err; return; }
+      births.push({ id: Date.now().toString(36), ts: Date.now(), dam: state.dam, damNum: state.damNum, sire: state.sire, date: state.date, note: state.note,
+        lambs: state.lambs.map(l => ({ sex: l.sex, num: l.num, eid: l.eid ? fmtEid(l.eid) : '', note: l.note })) });
+      store.set('births', births);
+      indexLambs();
+      api.active = false; dlg.close();
+    });
+    dlg.querySelector('#lambCancel').addEventListener('click', e => { e.preventDefault(); api.active = false; dlg.close(); });
+    dlg.querySelector('#lambForm').addEventListener('submit', e => e.preventDefault()); // Enter í reit á ekki að endurhlaða síðuna
+    dlg.addEventListener('close', () => { api.active = false; if (current) show(byNum.get(current.num) || current); });
+    const api = { active: false, open, fill };
+    return api;
+  })();
+
+  function renderBirths() {
+    const list = births.slice().sort((a, b) => (b.date + b.ts).localeCompare(a.date + a.ts));
+    const lambsN = births.reduce((s, b) => s + b.lambs.length, 0);
+    $('#birthStats').textContent = births.length ? `${births.length} ${births.length === 1 ? 'burður' : 'burðir'} · ${lambsN} ${lambsN === 1 ? 'lamb' : 'lömb'}` : '';
+    $('#birthList').innerHTML = list.length
+      ? list.map(b => `<li><span><strong>${esc(b.dam)}</strong> · ${esc(fmtIsDate(b.date))}${b.sire ? `<div class="sub">Faðir: ${esc(b.sire)}</div>` : ''}
+          <div class="sub">${b.lambs.map(l => esc(`${l.sex === 'H' ? 'Hrútur' : 'Gimbur'} ${l.num || '(ónúmerað)'}${l.eid ? ' · ' + l.eid : ''}${l.note ? ' · ' + l.note : ''}`)).join('<br>')}</div>
+          ${b.note ? `<div class="sub">${esc(b.note)}</div>` : ''}</span>
+          <button type="button" class="secondary" data-delb="${esc(b.id)}">Eyða</button></li>`).join('')
+      : '<li class="empty">Engir burðir skráðir. Skannaðu á og veldu „Skrá burð“.</li>';
+    $('#birthList').querySelectorAll('[data-delb]').forEach(btn => btn.addEventListener('click', () => {
+      if (!confirm('Eyða þessari burðarskráningu og lömbunum í henni?')) return;
+      births = births.filter(b => b.id !== btn.dataset.delb); store.set('births', births); indexLambs(); renderBirths();
+    }));
+  }
+  $('#exportBirths').addEventListener('click', () => {
+    const q = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
+    const lines = ['Fæðingardagur;Móðir;Faðir;Lamb nr.;Burður;Kyn;Lambanúmer;Örmerki;Athugasemd lambs;Athugasemd burðar;Skráð'];
+    for (const b of births) b.lambs.forEach((l, i) => lines.push([fmtIsDate(b.date), b.dam, b.sire, i + 1, b.lambs.length,
+      l.sex === 'H' ? 'Hrútur' : 'Gimbur', l.num, l.eid, l.note, b.note, `${fmtDate(b.ts)} ${fmtTime(b.ts)}`].map(q).join(';')));
+    downloadCsv(lines, `burdur_${isoToday()}.csv`);
+  });
+  function downloadCsv(lines, name) {
+    const blob = new Blob(['﻿' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8' });
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(blob); link.download = name; link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 2000);
   }
 
   // ---------- Talning ----------
@@ -262,12 +415,7 @@
       const a = byNum.get(e.num) || {};
       lines.push([`${fmtDate(e.ts)} ${fmtTime(e.ts)}`, e.num, a.name, e.eid, typeLabel(e.type), e.value].map(q).join(';'));
     }
-    const blob = new Blob(['﻿' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8' });
-    const link = document.createElement('a');
-    link.href = URL.createObjectURL(blob);
-    link.download = `atburdir_${new Date().toISOString().slice(0, 10)}.csv`;
-    link.click();
-    setTimeout(() => URL.revokeObjectURL(link.href), 2000);
+    downloadCsv(lines, `atburdir_${isoToday()}.csv`);
   });
 
   // ---------- Bluetooth (Nordic UART) ----------
@@ -332,7 +480,7 @@
   const foot = $('#foot');
   const fromFile = !window.FJAR_DATA;
   foot.innerHTML = DATA.animals.length
-    ? `Gögn: ${esc(DATA.source)} (${esc(DATA.updated)}) · ${live.length} lifandi gripir · Viðvaranir og atburðir geymast aðeins í þessu tæki.`
+    ? `Gögn: ${esc(DATA.source)} (${esc(DATA.updated)}) · ${live.length} lifandi gripir · Viðvaranir, atburðir og burður geymast aðeins í þessu tæki – sæktu CSV reglulega.`
       + (fromFile ? ' <button type="button" class="secondary" id="loadData">Uppfæra gögn</button>' : '')
     : '';
   if (!DATA.animals.length) {

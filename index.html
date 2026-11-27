@@ -18,6 +18,7 @@
   <nav class="tabs" role="tablist">
     <button class="tab active" data-tab="scan" type="button">Skönnun</button>
     <button class="tab" data-tab="count" type="button">Talning <span class="badge" id="countBadge">0</span></button>
+    <button class="tab" data-tab="births" type="button">Burður</button>
     <button class="tab" data-tab="alerts" type="button">Viðvaranir</button>
     <button class="tab" data-tab="events" type="button">Atburðir</button>
   </nav>
@@ -56,6 +57,15 @@
       <ul id="countList" class="list"></ul>
     </section>
 
+    <!-- Burður -->
+    <section id="tab-births" class="panel">
+      <div class="sessionhead">
+        <div><div class="label">Skráður burður</div><div id="birthStats" class="sessionname"></div></div>
+        <button id="exportBirths" type="button" class="secondary">Sækja CSV</button>
+      </div>
+      <ul id="birthList" class="list"></ul>
+    </section>
+
     <!-- Viðvaranir -->
     <section id="tab-alerts" class="panel">
       <p class="hint">Viðvörun birtist rauð efst á spjaldinu þegar kindin er skönnuð. Bættu við viðvörun af spjaldi kindarinnar.</p>
@@ -81,6 +91,17 @@
       <div class="dlgbtns">
         <button value="cancel" type="submit" class="secondary">Hætta við</button>
         <button value="ok" type="submit" id="dlgOk">Vista</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="lambDlg" class="lambdlg">
+    <form id="lambForm" novalidate>
+      <h3 id="lambTitle">Burður</h3>
+      <div id="lambBody"></div>
+      <div class="dlgbtns">
+        <button type="button" class="secondary" id="lambCancel">Hætta við</button>
+        <button type="submit" id="lambSave">Vista burð</button>
       </div>
     </form>
   </dialog>
