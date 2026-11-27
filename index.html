@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="is">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#1f3a2b">
+  <title>Fjárapp</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">Fjárapp</div>
+    <button id="btConnect" class="bt" type="button">
+      <span class="dot" id="btDot"></span><span id="btLabel">Tengja staf</span>
+    </button>
+  </header>
+
+  <nav class="tabs" role="tablist">
+    <button class="tab active" data-tab="scan" type="button">Skönnun</button>
+    <button class="tab" data-tab="count" type="button">Talning <span class="badge" id="countBadge">0</span></button>
+    <button class="tab" data-tab="alerts" type="button">Viðvaranir</button>
+    <button class="tab" data-tab="events" type="button">Atburðir</button>
+  </nav>
+
+  <main>
+    <!-- Skönnun -->
+    <section id="tab-scan" class="panel active">
+      <form id="searchForm" class="search" autocomplete="off">
+        <input id="searchInput" type="search" placeholder="Leita: EID, númer eða nafn" aria-label="Leita að grip">
+        <button type="submit">Finna</button>
+      </form>
+      <div id="searchResults" class="results"></div>
+      <div id="card" class="card empty">
+        <p class="hint">Tengdu stafinn og skannaðu kind, eða leitaðu hér að ofan.</p>
+      </div>
+    </section>
+
+    <!-- Talning -->
+    <section id="tab-count" class="panel">
+      <div class="sessionhead">
+        <div>
+          <div class="label">Talning</div>
+          <div id="sessionName" class="sessionname"></div>
+        </div>
+        <button id="newSession" type="button" class="secondary">Ný talning</button>
+      </div>
+      <div class="stats">
+        <div class="stat"><span id="statScanned">0</span><small>skannaðar</small></div>
+        <div class="stat"><span id="statMissing">0</span><small>vantar</small></div>
+        <div class="stat"><span id="statTotal">0</span><small>lifandi alls</small></div>
+      </div>
+      <div class="seg" role="tablist">
+        <button class="segbtn active" data-list="scanned" type="button">Skannaðar</button>
+        <button class="segbtn" data-list="missing" type="button">Vantar</button>
+      </div>
+      <ul id="countList" class="list"></ul>
+    </section>
+
+    <!-- Viðvaranir -->
+    <section id="tab-alerts" class="panel">
+      <p class="hint">Viðvörun birtist rauð efst á spjaldinu þegar kindin er skönnuð. Bættu við viðvörun af spjaldi kindarinnar.</p>
+      <ul id="alertList" class="list"></ul>
+    </section>
+
+    <!-- Atburðir -->
+    <section id="tab-events" class="panel">
+      <div class="sessionhead">
+        <div class="label">Skráðir atburðir</div>
+        <button id="exportEvents" type="button" class="secondary">Sækja CSV</button>
+      </div>
+      <ul id="eventList" class="list"></ul>
+    </section>
+  </main>
+
+  <footer class="foot" id="foot"></footer>
+
+  <dialog id="dlg">
+    <form method="dialog" id="dlgForm">
+      <h3 id="dlgTitle"></h3>
+      <div id="dlgBody"></div>
+      <div class="dlgbtns">
+        <button value="cancel" type="submit" class="secondary">Hætta við</button>
+        <button value="ok" type="submit" id="dlgOk">Vista</button>
+      </div>
+    </form>
+  </dialog>
+
+  <script src="data.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

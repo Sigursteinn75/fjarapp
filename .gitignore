@@ -1,0 +1,7 @@
+# Gögn um hjörðina fara ALDREI í opinberu geymsluna.
+data.js
+fjarapp-gogn.json
+*.xlsx
+*.csv
+# Verkfæri sem innihalda eða búa til gögn
+tools/
