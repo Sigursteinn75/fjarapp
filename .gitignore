@@ -5,3 +5,8 @@ fjarapp-gogn.json
 *.csv
 # Verkfæri sem innihalda eða búa til gögn
 tools/
+
+# Skjöl og heimildir (t.d. hrútaskrá) fara ekki í opinberu geymsluna
+*.pdf
+*.xls
+*.docx
