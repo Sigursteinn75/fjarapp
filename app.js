@@ -20,7 +20,7 @@
   // ---------- Hjálparföll ----------
   const $ = s => document.querySelector(s);
   const on = (s, ev, fn) => { const el = document.querySelector(s); if (el) el.addEventListener(ev, fn); else console.warn('Vantar ' + s); };
-  const APP_VERSION = '2026-11-27l';
+  const APP_VERSION = '2026-11-27m';
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const p2 = n => String(n).padStart(2, '0');
   const fmtTime = ts => { const d = new Date(ts); return `${p2(d.getHours())}:${p2(d.getMinutes())}`; };
@@ -63,7 +63,12 @@
 
   function rebuildIndex() {
     byEid.clear(); byNum.clear();
-    for (const a of DATA.animals) { if (a.eid) byEid.set(normEid(a.eid), a); byNum.set(a.num, a); }
+    // Dauðir gripir geta borið sama örmerki og lifandi (endurnýtt merki) – lifandi gripur gengur fyrir.
+    for (const a of DATA.animals) {
+      const k = normEid(a.eid);
+      if (k && (a.status === 'Lifandi' || !byEid.has(k))) byEid.set(k, a);
+      if (a.status === 'Lifandi' || !byNum.has(a.num)) byNum.set(a.num, a);
+    }
     for (const b of births) b.lambs.forEach((l, i) => {
       const a = { isLamb: true, birthId: b.id, eid: l.eid || '', num: l.num || `L-${b.id}-${i + 1}`, name: l.num ? '' : `(lamb ${i + 1})`,
         year: b.date ? b.date.slice(0, 4) : '', sex: l.sex === 'H' ? 'Hrútlamb' : 'Gimbur', dam: b.dam, sire: b.sire || '',
@@ -172,14 +177,16 @@
 
   async function loadCloud() {
     const q = async b => { const r = await b; if (r.error) throw r.error; return r.data; };
+    // Supabase skilar mest 1000 röðum í einu – sækja í síðum svo ekkert vanti (gripir eru nú þúsundir með dauðum).
+    const all = async mk => { const out = []; for (let i = 0; ; i += 1000) { const d = await q(mk().range(i, i + 999)); out.push(...d); if (d.length < 1000) return out; } };
     // Sæðingarhrútar: sér tafla. Ef hún er ekki til enn (SQL ekki keyrt) heldur appið áfram án þeirra.
     const sr = await sb.from('saedingarhrutar').select('*').eq('virkur', true).order('num');
     aiRams = sr.error ? [] : sr.data.map(r => ({ num: r.num, name: r.nafn, group: r.hornalag || '', region: r.stod || '', geno: r.arfgerd || '', prp: r.prp || '', isNew: !!r.nyr }));
     if (sr.error) console.warn('saedingarhrutar:', sr.error.message);
     const [gr, vi, at, bu, ta, fa] = await Promise.all([
-      q(sb.from('gripir').select('*').limit(5000)),
+      all(() => sb.from('gripir').select('*').order('num')),
       q(sb.from('vidvaranir').select('num,texti').eq('eytt', false)),
-      q(sb.from('atburdir').select('*').eq('eytt', false).order('skrad_tima').limit(10000)),
+      all(() => sb.from('atburdir').select('*').eq('eytt', false).order('skrad_tima').order('id')),
       q(sb.from('burdur').select('*, lomb(*)').eq('eytt', false).order('faedingardagur')),
       q(sb.from('talningar').select('*').eq('lokid', false).order('hafin', { ascending: false }).limit(1)),
       q(sb.from('fang').select('*').eq('eytt', false).order('dagsetning')),
@@ -334,6 +341,53 @@
     $('#dlgBody').querySelectorAll('li[data-num]').forEach(li => li.addEventListener('click', () => {
       const a = byNum.get(li.dataset.num); dlg.close(); if (a) { showTab('scan'); show(a, { quiet: true }); }
     }));
+    dlg.onclose = null; dlg.returnValue = ''; dlg.showModal();
+  }
+  // Ættartré: foreldrar, afar/ömmur og langafar/langömmur. Gripir sem eru í gögnunum eru smellanlegir.
+  function openPedigree(a) {
+    const MAXG = 3;
+    const node = (ref, sex) => {             // ref: strengur "num nafn" úr sire/dam-reit
+      const num = numOf(ref);
+      const x = num ? byNum.get(num) : null;
+      return { ref: ref || '', num, a: x, sex };
+    };
+    const parentsOf = n => n && n.a ? [node(n.a.sire, 'H'), node(n.a.dam, 'Æ')] : [node('', 'H'), node('', 'Æ')];
+    const gens = [[node(a.sire, 'H'), node(a.dam, 'Æ')]];
+    for (let g = 1; g < MAXG; g++) gens.push(gens[g - 1].flatMap(parentsOf));
+    while (gens.length > 1 && gens[gens.length - 1].every(n => !n.ref)) gens.pop();
+    const G = gens.length;
+    const card = n => {
+      if (!n.ref) return `<div class="pcard empty"><span class="psex ${n.sex === 'H' ? 'm' : 'f'}"></span><span class="pnum">óþekkt</span></div>`;
+      const x = n.a, name = x ? x.name : n.ref.split(' ').slice(1).join(' ');
+      const geno = x && x.geno ? `<span class="gchip ${genoInfo(x.geno).cls}">${esc(x.geno)}</span>` : '';
+      const sub = x ? (x.status === 'Sæðingarhrútur' ? 'sæðingarhr.' : x.year ? `f. ${x.year}` : '') : '';
+      return `<${x ? `button type="button" data-num="${esc(x.num)}"` : 'div'} class="pcard${x ? ' known' : ''}">
+        <span class="psex ${n.sex === 'H' ? 'm' : 'f'}"></span>
+        <span class="pnum">${esc(n.num)}</span>${name ? `<span class="pname">${esc(name)}</span>` : ''}
+        ${geno || sub ? `<span class="pmeta">${geno}${sub ? `<small>${esc(sub)}</small>` : ''}</span>` : ''}</${x ? 'button' : 'div'}>`;
+    };
+    const tree = (g, i) => `<div class="pn">${card(gens[g][i])}${g + 1 < G ? `<div class="pp">${tree(g + 1, i * 2)}${tree(g + 1, i * 2 + 1)}</div>` : ''}</div>`;
+    const kids = [...byNum.values()].filter(x => x.num !== a.num && (numOf(x.sire) === a.num || numOf(x.dam) === a.num) && (x.status === 'Lifandi' || x.status === 'Lamb'));
+    const fewDead = DATA.animals.filter(x => x.status && x.status !== 'Lifandi').length < 20;
+    const dlg = $('#dlg');
+    $('#dlgTitle').textContent = `Ættartré – ${label(a)}`;
+    $('#dlgOk').textContent = 'Loka';
+    $('#dlgBody').innerHTML = `
+      <div class="pedhead"><span class="gchip ${genoInfo(a.geno).cls}">${esc(a.geno || '–')}</span> ${esc(a.sex || '')}${a.year ? ` · f. ${esc(a.year)}` : ''}</div>
+      <div class="pedwrap"><div class="ped g${G}"><div class="pp root">${tree(0, 0)}${tree(0, 1)}</div></div></div>
+      <div class="pedlegend"><span><span class="psex m"></span> hrútur</span><span><span class="psex f"></span> ær</span><span>Ýttu á grip til að opna hann</span></div>
+      ${kids.length ? `<div class="field"><div class="fl">Afkvæmi á lífi (${kids.length})</div>
+        <div class="kids">${kids.sort((p, q) => String(q.year || q.birth || '').localeCompare(String(p.year || p.birth || ''))).map(k => `<button type="button" data-num="${esc(k.num)}">${esc(label(k))} <span class="gchip ${genoInfo(k.geno).cls}">${esc(k.geno || '–')}</span></button>`).join('')}</div></div>` : ''}
+      ${fewDead ? '<p class="hint small">Gögnin úr Fjárvís ná bara yfir gripi á lífi, svo forfeður sem eru fallnir sjást án foreldra.</p>' : ''}`;
+    $('#dlgBody').querySelectorAll('[data-num]').forEach(b => b.addEventListener('click', () => {
+      const x = byNum.get(b.dataset.num); if (!x) return;
+      dlg.classList.remove('peddlg'); dlg.close(); showTab('scan'); show(x, { quiet: true });
+    }));
+    dlg.classList.add('peddlg');
+    if (!dlg.dataset.pedHook) { // fjarlægja breiða útlitið um leið og glugginn lokast, hvernig sem honum er lokað
+      dlg.dataset.pedHook = '1';
+      new MutationObserver(() => { if (!dlg.open) dlg.classList.remove('peddlg'); }).observe(dlg, { attributes: true, attributeFilter: ['open'] });
+    }
     dlg.onclose = null; dlg.returnValue = ''; dlg.showModal();
   }
   function openMore() {
@@ -560,6 +614,7 @@
         <button type="button" data-act="score">Holdastig</button>
         <button type="button" data-act="med">Lyfjagjöf</button>
         <button type="button" data-act="note">Athugasemd</button>
+        <button type="button" data-act="tree" class="secondary wide">Ættartré</button>
         <button type="button" data-act="alert" class="secondary wide">${al.length ? 'Breyta viðvörunum' : 'Bæta við viðvörun'}</button>
       </div>
       ${mine.length ? `<div class="recent"><h4>Síðustu atburðir</h4><ul class="list">${mine.map(e => `<li><span>${esc(typeLabel(e.type))}: <strong>${esc(e.value)}</strong></span><span class="sub">${fmtDT(e.ts)}${e.by && e.by !== userEmail ? ' · ' + esc(e.by.split('@')[0]) : ''}</span></li>`).join('')}</ul></div>` : ''}`;
@@ -610,10 +665,11 @@
     const digits = normEid(q);
     if (digits.length >= 12) { handleEid(q); return; }
     const ql = q.toLowerCase();
-    const hits = [...byNum.values()].filter(a => a.num.includes(q) || (a.name && a.name.toLowerCase().includes(ql)) || (digits.length >= 3 && normEid(a.eid).endsWith(digits))).slice(0, 12);
+    const hits = [...byNum.values()].filter(a => a.num.includes(q) || (a.name && a.name.toLowerCase().includes(ql)) || (digits.length >= 3 && normEid(a.eid).endsWith(digits)))
+      .sort((p, r) => (p.status === 'Lifandi' || p.status === 'Lamb' ? 0 : 1) - (r.status === 'Lifandi' || r.status === 'Lamb' ? 0 : 1)).slice(0, 12);
     if (hits.length === 1) { $('#searchResults').innerHTML = ''; show(hits[0]); return; }
     $('#searchResults').innerHTML = hits.length
-      ? hits.map(a => `<button type="button" data-num="${esc(a.num)}">${esc(label(a))} <span class="sub">${esc(a.geno || '')}</span></button>`).join('')
+      ? hits.map(a => `<button type="button" data-num="${esc(a.num)}">${esc(label(a))} <span class="sub">${esc(a.geno || '')}${a.status && !['Lifandi', 'Lamb', 'Sæðingarhrútur'].includes(a.status) ? ` · ${esc(a.status.toLowerCase())}${a.year ? ' (f. ' + esc(a.year) + ')' : ''}` : ''}</span></button>`).join('')
       : '<p class="hint">Ekkert fannst.</p>';
     $('#searchResults').querySelectorAll('button').forEach(b => b.addEventListener('click', () => { $('#searchResults').innerHTML = ''; show(byNum.get(b.dataset.num)); }));
   });
@@ -628,6 +684,7 @@
   async function action(act) {
     const a = current; if (!a) return;
     if (act === 'alert') return editAlerts(a);
+    if (act === 'tree') return openPedigree(a);
     if (act === 'birth') return lambDlg.open(a);
     if (act === 'fang') return registerMating(a);
     if (act === 'fetus') {
