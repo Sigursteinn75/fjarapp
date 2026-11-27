@@ -126,6 +126,25 @@ button.link2 { background: none; color: var(--accent); padding: 0; font-size: 12
 .foot .secondary { padding: 6px 10px; font-size: 13px; }
 label.fl { display: grid; gap: 4px; font-size: 13px; color: var(--muted); }
 
+/* Fengitími */
+.fangbtn { background: #6b4a8a; }
+.fanginfo { margin-top: 12px; padding: 10px 12px; border-radius: 10px; background: var(--info-soft); display: grid; gap: 3px; font-size: 15px; }
+.fanginfo .watch { color: var(--warn); font-weight: 600; }
+.ramlist { display: grid; gap: 6px; max-height: 42vh; overflow-y: auto; }
+.ramopt { display: grid; gap: 2px; text-align: left; background: var(--surface); color: var(--ink); border: 1px solid var(--line); }
+.ramopt.on { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent); }
+.ramopt.kin { border-color: var(--bad); }
+.ramopt .sub { font-size: 13px; color: var(--muted); }
+.ramopt .sub b { color: var(--ok); }
+.ramhead { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.kinwarn { color: var(--bad); font-size: 13px; font-weight: 600; }
+.gchip { display: inline-block; font-family: ui-monospace, Menlo, Consolas, monospace; font-weight: 700; font-size: 13px; padding: 1px 6px; border-radius: 6px; }
+.gchip.g-rr { background: var(--ok-soft); color: var(--ok); } .gchip.g-r, .gchip.g-t { background: var(--good-soft); color: var(--good); }
+.gchip.g-other { background: var(--info-soft); color: var(--info); } .gchip.g-wild { background: var(--warn-soft); color: var(--warn); }
+.gchip.g-none { background: var(--none-soft); color: var(--none); }
+.list li.grouphead { background: transparent; border: 0; padding: 10px 4px 2px; }
+select { font: inherit; color: var(--ink); background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; width: 100%; }
+
 /* Burðarskráning */
 .birthbtn { background: var(--brand); }
 .lambdlg { width: min(96vw, 480px); max-height: 92vh; }

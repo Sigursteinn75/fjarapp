@@ -53,6 +53,7 @@
   let events = [];         // [ { id, ts, num, eid, type, value, by } ]
   let births = [];         // [ { id, ts, dam, damNum, sire, date, note, lambs: [ { sex, num, eid, note } ] } ]
   let session = null;      // { id, name, started, scanned: { num: ts } }
+  let matings = [];        // [ { id, ts, ewe, ram, date, method, note, by } ]  (fang)
   const byEid = new Map(), byNum = new Map();
   let live = [];
 
@@ -76,13 +77,14 @@
     alerts = store.get('alerts', {});
     events = store.get('events', []).map(e => e.id ? e : { ...e, id: uid() });
     births = store.get('births', []);
+    matings = store.get('matings', []);
     session = store.get('session', null) || newSessionObj();
     if (!session.id) session.id = uid();
     rebuildIndex();
   }
   function saveLocal() {
     if (mode !== 'local') return;
-    store.set('alerts', alerts); store.set('events', events); store.set('births', births); store.set('session', session);
+    store.set('alerts', alerts); store.set('events', events); store.set('births', births); store.set('session', session); store.set('matings', matings);
   }
 
   // ---------- Supabase ----------
@@ -115,6 +117,8 @@
         return;
       }
       case 'birth.del': return ok(await sb.from('burdur').update({ eytt: true }).eq('client_id', p.client_id));
+      case 'fang.add': return ok(await sb.from('fang').insert(p));
+      case 'fang.del': return ok(await sb.from('fang').update({ eytt: true }).eq('client_id', p.client_id));
       case 'session.new':
         ok(await sb.from('talningar').update({ lokid: true }).eq('lokid', false));
         return ok(await sb.from('talningar').insert(p));
@@ -156,13 +160,16 @@
 
   async function loadCloud() {
     const q = async b => { const r = await b; if (r.error) throw r.error; return r.data; };
-    const [gr, vi, at, bu, ta] = await Promise.all([
+    const [gr, vi, at, bu, ta, fa] = await Promise.all([
       q(sb.from('gripir').select('*').limit(5000)),
       q(sb.from('vidvaranir').select('num,texti').eq('eytt', false)),
       q(sb.from('atburdir').select('*').eq('eytt', false).order('skrad_tima').limit(10000)),
       q(sb.from('burdur').select('*, lomb(*)').eq('eytt', false).order('faedingardagur')),
       q(sb.from('talningar').select('*').eq('lokid', false).order('hafin', { ascending: false }).limit(1)),
+      q(sb.from('fang').select('*').eq('eytt', false).order('dagsetning')),
     ]);
+    matings = fa.map(r => ({ id: r.client_id || r.id, ts: Date.parse(r.skrad_tima), ewe: r.aer, ram: r.hrutur || '', date: r.dagsetning,
+      method: r.adferd || '', note: r.athugasemd || '', by: r.skrad_af }));
     DATA = { animals: gr.map(fromRow), source: gr[0]?.heimild || 'Sameiginlegur gagnagrunnur', updated: gr.reduce((m, r) => r.uppfaert > m ? r.uppfaert : m, '').slice(0, 16).replace('T', ' ') };
     const tmp = new Map(DATA.animals.map(a => [a.num, a]));
     alerts = {}; for (const r of vi) (alerts[r.num] = alerts[r.num] || []).push(r.texti);
@@ -182,9 +189,10 @@
     for (const op of outbox) {
       if (op.k === 'event.add' && !events.some(e => e.id === op.p.client_id)) events.push({ id: op.p.client_id, ts: Date.parse(op.p.skrad_tima), num: op.p.num, eid: op.p.eid, type: op.p.tegund, value: op.p.gildi });
       if (op.k === 'scan.add' && op.p.talning_id === session.id) session.scanned[op.p.num] = Date.parse(op.p.skannad);
+      if (op.k === 'fang.add' && !matings.some(m => m.id === op.p.client_id)) matings.push({ id: op.p.client_id, ts: Date.parse(op.p.skrad_tima), ewe: op.p.aer, ram: op.p.hrutur || '', date: op.p.dagsetning, method: op.p.adferd || '', note: op.p.athugasemd || '' });
     }
     rebuildIndex();
-    store.set('cloudcache', { DATA, alerts, events, births, session });
+    store.set('cloudcache', { DATA, alerts, events, births, session, matings });
   }
 
   const reloadCloud = debounce(async () => {
@@ -196,7 +204,7 @@
   async function enterCloud(email) {
     mode = 'cloud'; userEmail = email;
     const cache = store.get('cloudcache', null);
-    if (cache) { ({ DATA, alerts, events, births, session } = cache); rebuildIndex(); refreshUi(true); }
+    if (cache) { ({ DATA, alerts, events, births, session } = cache); matings = cache.matings || []; rebuildIndex(); refreshUi(true); }
     setSync('busy', 'Sæki gögn…');
     try { await loadCloud(); } catch (err) {
       setSync('warn', /permission|42501|JWT/i.test(err.message) ? 'Netfangið er ekki á notendalista' : 'Næ ekki í gagnagrunn');
@@ -210,18 +218,19 @@
   // Flytja það sem skráð var í þessu tæki (staðbundinn hamur) yfir í sameiginlega grunninn – einu sinni.
   function offerMigration() {
     if (store.get('migrated', false)) return;
-    const lEvents = store.get('events', []), lBirths = store.get('births', []), lAlerts = store.get('alerts', {});
+    const lEvents = store.get('events', []), lBirths = store.get('births', []), lAlerts = store.get('alerts', {}), lMatings = store.get('matings', []);
     const localData = window.FJAR_DATA || store.get('data', null);
     const needAnimals = !DATA.animals.length && localData && localData.animals && localData.animals.length;
-    const n = lEvents.length + lBirths.length + Object.keys(lAlerts).length;
+    const n = lEvents.length + lBirths.length + Object.keys(lAlerts).length + lMatings.length;
     if (!n && !needAnimals) { store.set('migrated', true); return; }
     const msg = [needAnimals ? `• ${localData.animals.length} gripi úr Fjárvís-skránni` : '', lEvents.length ? `• ${lEvents.length} atburði` : '',
-      lBirths.length ? `• ${lBirths.length} burði` : '', Object.keys(lAlerts).length ? `• viðvaranir á ${Object.keys(lAlerts).length} gripum` : ''].filter(Boolean).join('\n');
+      lBirths.length ? `• ${lBirths.length} burði` : '', lMatings.length ? `• ${lMatings.length} fangskráningar` : '', Object.keys(lAlerts).length ? `• viðvaranir á ${Object.keys(lAlerts).length} gripum` : ''].filter(Boolean).join('\n');
     if (!confirm(`Flytja úr þessu tæki í sameiginlega gagnagrunninn?\n\n${msg}`)) return;
     if (needAnimals) uploadAnimals(localData);
     for (const e of lEvents) enqueue({ k: 'event.add', p: { client_id: e.id || uid(), num: e.num, eid: e.eid || null, tegund: e.type, gildi: String(e.value), skrad_tima: new Date(e.ts).toISOString() } });
     for (const [num, list] of Object.entries(lAlerts)) enqueue({ k: 'alerts.set', p: { num, list } });
     for (const b of lBirths) enqueue({ k: 'birth.add', p: birthRow(b) });
+    for (const m of lMatings) enqueue({ k: 'fang.add', p: matingRow(m) });
     store.set('migrated', true);
     reloadCloud();
   }
@@ -232,8 +241,19 @@
     athugasemd: b.note || null, skrad_tima: new Date(b.ts).toISOString(),
     lambs: b.lambs.map((l, i) => ({ nr: i + 1, kyn: l.sex, lambanumer: l.num || null, eid: l.eid || null, athugasemd: l.note || null })) });
 
+  const matingRow = m => ({ client_id: m.id, aer: m.ewe, hrutur: m.ram || null, dagsetning: m.date, adferd: m.method || null,
+    athugasemd: m.note || null, skrad_tima: new Date(m.ts).toISOString() });
+
   // ---------- Breytingar (fara bæði á skjá og í geymslu) ----------
   const ops = {
+    addMating(m) {
+      matings.push(m); saveLocal();
+      if (mode === 'cloud') enqueue({ k: 'fang.add', p: matingRow(m) });
+    },
+    delMating(id) {
+      matings = matings.filter(m => m.id !== id); saveLocal();
+      if (mode === 'cloud') enqueue({ k: 'fang.del', p: { client_id: id } });
+    },
     addEvent(a, type, value) {
       const e = { id: uid(), ts: Date.now(), num: a.num, eid: a.eid || '', type, value, by: userEmail };
       events.push(e); saveLocal();
@@ -279,6 +299,7 @@
     if (name === 'alerts') renderAlerts();
     if (name === 'events') renderEvents();
     if (name === 'births') renderBirths();
+    if (name === 'fang') renderFang();
   }
 
   // ---------- Spjald ----------
@@ -299,6 +320,15 @@
     const mine = events.filter(e => e.num === a.num).slice(-5).reverse();
     const isEwe = a.sex === 'Ær' && a.status === 'Lifandi';
     const myBirths = births.filter(b => b.damNum === a.num || b.dam === label(a));
+    const lm = isEwe ? lastMating(a.num) : null;
+    const lmDays = lm ? daysSince(lm.date) : 0;
+    const ramEwes = a.sex === 'Hrútur' ? live.filter(e => e.sex === 'Ær' && numOf((lastMating(e.num) || {}).ram) === a.num) : [];
+    const fangInfo = lm ? `<div class="fanginfo">
+        <div><strong>Fengin ${esc(fmtIsDate(lm.date))}</strong> af ${esc(ramLabel(lm.ram) || '(hrútur ekki skráður)')}${lm.method ? ' · ' + esc(METHODS[lm.method] || lm.method) : ''}</div>
+        <div>Áætlaður burður: <strong>${esc(fmtIsDate(addDays(lm.date, GESTATION)))}</strong> (eftir ${Math.max(0, GESTATION - lmDays)} daga)</div>
+        ${lmDays >= 14 && lmDays <= 21 ? '<div class="watch">Fylgstu með hvort hún gangi aftur (dagur ' + lmDays + ' eftir fang).</div>' : ''}
+        ${byNum.get(numOf(lm.ram)) ? `<div class="sub">Líkleg lömb: ${esc(offspringText(offspring(a.geno, byNum.get(numOf(lm.ram)).geno)))}</div>` : ''}
+      </div>` : '';
     card.className = 'card';
     card.innerHTML = `
       ${al.length ? `<div class="alertbar">${al.map(t => `<div>⚠ ${esc(t)}</div>`).join('')}</div>` : ''}
@@ -316,9 +346,11 @@
         <div><dt>Litur</dt><dd>${esc(a.color || '–')}</dd></div>
         <div><dt>Horn</dt><dd>${esc(a.horns || '–')}</dd></div>
       </dl>
+      ${fangInfo}
+      ${ramEwes.length ? `<div class="fanginfo"><strong>${ramEwes.length} ær fengnar</strong> af þessum hrút á fengitímanum.</div>` : ''}
       ${myBirths.length ? `<div class="recent"><h4>Burður skráður</h4><ul class="list">${myBirths.map(b => `<li><span>${esc(fmtIsDate(b.date))} · ${b.lambs.length} ${b.lambs.length === 1 ? 'lamb' : 'lömb'}<div class="sub">${b.lambs.map(l => esc(`${l.sex === 'H' ? 'hrútur' : 'gimbur'} ${l.num || '(ónúmerað)'}`)).join(' · ')}</div></span></li>`).join('')}</ul></div>` : ''}
       <div class="actions">
-        ${isEwe ? '<button type="button" data-act="birth" class="wide birthbtn">Skrá burð</button>' : ''}
+        ${isEwe ? `<button type="button" data-act="fang" class="fangbtn">${lm ? 'Gekk aftur' : 'Skrá fang'}</button><button type="button" data-act="birth" class="birthbtn">Skrá burð</button>` : ''}
         <button type="button" data-act="weight">Þyngd</button>
         <button type="button" data-act="score">Holdastig</button>
         <button type="button" data-act="med">Lyfjagjöf</button>
@@ -383,6 +415,7 @@
     const a = current; if (!a) return;
     if (act === 'alert') return editAlerts(a);
     if (act === 'birth') return lambDlg.open(a);
+    if (act === 'fang') return registerMating(a);
     let body = '';
     if (act === 'weight') body = `<input name="v" type="number" inputmode="decimal" step="0.1" min="0" placeholder="kg" required>`;
     if (act === 'score') body = `<div class="chips">${['1', '1,5', '2', '2,5', '3', '3,5', '4', '4,5', '5'].map(s => `<button type="button" data-v="${s}">${s}</button>`).join('')}</div><input name="v" type="hidden">`;
@@ -431,6 +464,157 @@
       const f = body.querySelector('input:not([type=hidden]), textarea'); if (f) f.focus();
     });
   }
+
+  // ---------- Fengitími: erfðir, skyldleiki, fang ----------
+  const GESTATION = 143; // meðalmeðganga í dögum
+  const addDays = (iso, d) => { const t = new Date(iso + 'T12:00'); t.setDate(t.getDate() + d); return `${t.getFullYear()}-${p2(t.getMonth() + 1)}-${p2(t.getDate())}`; };
+  const daysSince = iso => Math.round((Date.now() - new Date(iso + 'T12:00')) / 864e5);
+  const numOf = s => String(s || '').trim().split(' ')[0];
+  const ALLELE_ORDER = 'RTNCH-?';
+  const sortGeno = (a, b) => [a, b].sort((x, y) => ALLELE_ORDER.indexOf(x) - ALLELE_ORDER.indexOf(y)).join('');
+
+  // Líkleg arfgerð lamba: hvort foreldri gefur aðra samsætuna sína með 50% líkum.
+  function offspring(eweGeno, ramGeno) {
+    const e = (eweGeno || '??').padEnd(2, '?').slice(0, 2).split(''), r = (ramGeno || '??').padEnd(2, '?').slice(0, 2).split('');
+    const out = {};
+    for (const x of e) for (const y of r) { const g = sortGeno(x, y); out[g] = (out[g] || 0) + 25; }
+    const list = Object.entries(out).sort((a, b) => b[1] - a[1]);
+    const pR = list.filter(([g]) => g.includes('R')).reduce((s, [, p]) => s + p, 0);
+    const pRR = out.RR || 0;
+    const pT = list.filter(([g]) => !g.includes('R') && g.includes('T')).reduce((s, [, p]) => s + p, 0);
+    const unknown = list.filter(([g]) => g.includes('?')).reduce((s, [, p]) => s + p, 0);
+    return { list, pR, pRR, pT, unknown, score: pR + pRR * 0.5 + pT * 0.3 };
+  }
+  const offspringText = o => o.list.map(([g, p]) => `${g} ${p}%`).join(' · ');
+
+  // Skyldleiki út frá föður/móður í Fjárvís.
+  function kinship(ewe, ramNum) {
+    const ram = byNum.get(ramNum); if (!ram) return [];
+    const w = [];
+    const eS = numOf(ewe.sire), eD = numOf(ewe.dam), rS = numOf(ram.sire), rD = numOf(ram.dam);
+    if (eS && eS === ram.num) w.push('Hrúturinn er faðir ærinnar');
+    if (rD && rD === ewe.num) w.push('Ærin er móðir hrútsins');
+    if (eS && rS && eS === rS && eD && rD && eD === rD) w.push('Alsystkin');
+    else {
+      if (eS && rS && eS === rS) w.push(`Hálfsystkin – sami faðir (${ewe.sire})`);
+      if (eD && rD && eD === rD) w.push(`Hálfsystkin – sama móðir (${ewe.dam})`);
+    }
+    const eSire = byNum.get(eS), rSire = byNum.get(rS);
+    if (eSire && eSire.num !== ram.num && rS && numOf(eSire.sire) === rS) w.push('Hrúturinn er hálfbróðir föður ærinnar');
+    if (rSire && eS && eS !== rS && numOf(rSire.sire) === eS) w.push('Faðir ærinnar er afi hrútsins');
+    return w;
+  }
+
+  const METHODS = { natturulegt: 'Náttúrulegt', saeding: 'Sæðing', hopur: 'Hópfang' };
+  const lastMating = num => matings.filter(m => m.ewe === num).sort((a, b) => (b.date + b.ts).localeCompare(a.date + a.ts))[0];
+  const ramLabel = r => { const a = byNum.get(numOf(r)); return a ? label(a) : r; };
+
+  const fangDlg = (() => {
+    let resolveFn = null;
+    async function open(ewe) {
+      const rams = live.filter(a => a.sex === 'Hrútur').map(r => ({ r, o: offspring(ewe.geno, r.geno), k: kinship(ewe, r.num) }))
+        .sort((a, b) => (a.k.length ? 1 : 0) - (b.k.length ? 1 : 0) || b.o.score - a.o.score);
+      const prev = lastMating(ewe.num);
+      const body = `
+        ${prev ? `<div class="notice">Síðasta fang: ${esc(fmtIsDate(prev.date))} – ${esc(ramLabel(prev.ram))}. Ný skráning merkir að hún hafi gengið aftur.</div>` : ''}
+        <div class="frow"><label class="fl">Dagsetning<input name="date" type="date" value="${isoToday()}" max="${isoToday()}"></label>
+          <label class="fl">Aðferð<select name="method">${Object.entries(METHODS).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select></label></div>
+        <div class="label">Veldu hrút – raðað eftir vernd lamba gegn riðu</div>
+        <div class="ramlist">${rams.map(({ r, o, k }) => `
+          <button type="button" class="ramopt${k.length ? ' kin' : ''}" data-ram="${esc(r.num)}">
+            <span class="ramhead"><strong>${esc(label(r))}</strong><span class="gchip ${genoInfo(r.geno).cls}">${esc(r.geno || '–')}</span></span>
+            <span class="sub">Lömb: ${esc(offspringText(o))}</span>
+            <span class="sub">${o.pR ? `<b>${o.pR}%</b> fá ARR` : 'Ekkert lamb fær ARR'}${o.unknown ? ` · ${o.unknown}% óvíst` : ''}</span>
+            ${k.map(t => `<span class="kinwarn">⚠ ${esc(t)}</span>`).join('')}
+          </button>`).join('') || '<p class="hint">Engir hrútar á lífi í gögnunum.</p>'}</div>
+        <label class="fl">Eða annar hrútur / sæðingarhrútur<input name="ramfree" placeholder="t.d. nafn sæðingarhrúts"></label>
+        <label class="fl">Athugasemd<input name="note" placeholder="Valfrjálst"></label>
+        <p class="err" id="fangErr"></p>`;
+      const dlg = $('#dlg');
+      $('#dlgTitle').textContent = `Fang – ${label(ewe)}`;
+      $('#dlgOk').textContent = 'Vista fang';
+      $('#dlgBody').innerHTML = body;
+      let chosen = '';
+      dlg.querySelectorAll('.ramopt').forEach(b => b.addEventListener('click', () => {
+        chosen = b.dataset.ram; dlg.querySelector('[name=ramfree]').value = '';
+        dlg.querySelectorAll('.ramopt').forEach(x => x.classList.toggle('on', x === b));
+      }));
+      dlg.querySelector('[name=ramfree]').addEventListener('input', () => { chosen = ''; dlg.querySelectorAll('.ramopt').forEach(x => x.classList.remove('on')); });
+      dlg.querySelector('[name=method]').value = prev && prev.method ? prev.method : 'natturulegt';
+      return new Promise(resolve => {
+        dlg.onclose = () => {
+          if (dlg.returnValue !== 'ok') return resolve(null);
+          resolve({ date: dlg.querySelector('[name=date]').value, method: dlg.querySelector('[name=method]').value,
+            ram: chosen || dlg.querySelector('[name=ramfree]').value.trim(), note: dlg.querySelector('[name=note]').value.trim() });
+        };
+        dlg.returnValue = ''; dlg.showModal();
+      });
+    }
+    return { open };
+  })();
+
+  async function registerMating(ewe) {
+    const r = await fangDlg.open(ewe);
+    if (!r) return;
+    if (!r.date) { alert('Vantar dagsetningu.'); return; }
+    if (!r.ram && !confirm('Enginn hrútur valinn. Skrá fang samt?')) return;
+    const k = r.ram && byNum.has(r.ram) ? kinship(ewe, r.ram) : [];
+    if (k.length && !confirm(`Skyldleiki:\n• ${k.join('\n• ')}\n\nSkrá fang samt?`)) return;
+    ops.addMating({ id: uid(), ts: Date.now(), ewe: ewe.num, ram: r.ram, date: r.date, method: r.method, note: r.note, by: userEmail });
+    show(ewe, { quiet: true });
+  }
+
+  function renderFang() {
+    const ewes = live.filter(a => a.sex === 'Ær');
+    const latest = new Map(ewes.map(e => [e.num, lastMating(e.num)]));
+    const mated = ewes.filter(e => latest.get(e.num));
+    const unmated = ewes.filter(e => !latest.get(e.num));
+    $('#fangMated').textContent = mated.length;
+    $('#fangOpen').textContent = unmated.length;
+    $('#fangTotal').textContent = ewes.length;
+    const ul = $('#fangList');
+    const li = (e, sub, right = '') => `<li data-num="${esc(e.num)}"><span>${esc(label(e))} <span class="gchip ${genoInfo(e.geno).cls}">${esc(e.geno || '–')}</span><div class="sub">${sub}</div></span><span class="sub">${right}</span></li>`;
+    let html = '';
+    if (fangMode === 'open') {
+      html = unmated.map(e => li(e, esc(age(e)))).join('') || '<li class="empty">Allar ær fengnar!</li>';
+    } else if (fangMode === 'ram') {
+      const groups = new Map();
+      for (const e of mated) { const m = latest.get(e.num); const key = m.ram ? ramLabel(m.ram) : '(hrútur ekki skráður)'; (groups.get(key) || groups.set(key, []).get(key)).push([e, m]); }
+      html = [...groups.entries()].sort((a, b) => b[1].length - a[1].length).map(([ram, list]) => `
+        <li class="grouphead"><strong>${esc(ram)}</strong><span class="badge">${list.length}</span></li>
+        ${list.map(([e, m]) => li(e, `${esc(fmtIsDate(m.date))} · ${esc(METHODS[m.method] || m.method || '')}`, `burður ~${esc(fmtIsDate(addDays(m.date, GESTATION)).slice(0, 5))}`)).join('')}`).join('')
+        || '<li class="empty">Ekkert fang skráð enn</li>';
+    } else {
+      const weeks = new Map();
+      for (const e of mated) {
+        const due = addDays(latest.get(e.num).date, GESTATION);
+        const d = new Date(due + 'T12:00'); const mon = new Date(d); mon.setDate(d.getDate() - ((d.getDay() + 6) % 7));
+        const key = `${mon.getFullYear()}-${p2(mon.getMonth() + 1)}-${p2(mon.getDate())}`;
+        (weeks.get(key) || weeks.set(key, []).get(key)).push([e, due]);
+      }
+      html = [...weeks.entries()].sort().map(([wk, list]) => `
+        <li class="grouphead"><strong>Vika frá ${esc(fmtIsDate(wk).slice(0, 5))}</strong><span class="badge">${list.length}</span></li>
+        ${list.sort((a, b) => a[1].localeCompare(b[1])).map(([e, due]) => li(e, `áætlaður burður ${esc(fmtIsDate(due))}`)).join('')}`).join('')
+        || '<li class="empty">Ekkert fang skráð enn</li>';
+    }
+    ul.innerHTML = html;
+    ul.querySelectorAll('li[data-num]').forEach(x => x.addEventListener('click', () => { const a = byNum.get(x.dataset.num); if (a) { show(a, { quiet: true }); showTab('scan'); } }));
+  }
+  let fangMode = 'open';
+  document.querySelectorAll('.fangseg').forEach(b => b.addEventListener('click', () => {
+    fangMode = b.dataset.fang;
+    document.querySelectorAll('.fangseg').forEach(x => x.classList.toggle('active', x === b));
+    renderFang();
+  }));
+  $('#exportFang').addEventListener('click', () => {
+    const q = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
+    const lines = ['Ær;Nafn;Arfgerð ær;Hrútur;Arfgerð hrúts;Dagsetning;Aðferð;Áætlaður burður;Athugasemd;Skráð af'];
+    for (const m of matings.slice().sort((a, b) => a.date.localeCompare(b.date))) {
+      const e = byNum.get(m.ewe) || {}, r = byNum.get(numOf(m.ram)) || {};
+      lines.push([m.ewe, e.name, e.geno, ramLabel(m.ram), r.geno, fmtIsDate(m.date), METHODS[m.method] || m.method, fmtIsDate(addDays(m.date, GESTATION)), m.note, m.by || ''].map(q).join(';'));
+    }
+    downloadCsv(lines, `fang_${isoToday()}.csv`);
+  });
 
   // ---------- Burðarskráning ----------
   const lambDlg = (() => {

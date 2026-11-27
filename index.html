@@ -18,6 +18,7 @@
   <nav class="tabs" role="tablist">
     <button class="tab active" data-tab="scan" type="button">Skönnun</button>
     <button class="tab" data-tab="count" type="button">Talning <span class="badge" id="countBadge">0</span></button>
+    <button class="tab" data-tab="fang" type="button">Fang</button>
     <button class="tab" data-tab="births" type="button">Burður</button>
     <button class="tab" data-tab="alerts" type="button">Viðvaranir</button>
     <button class="tab" data-tab="events" type="button">Atburðir</button>
@@ -55,6 +56,25 @@
         <button class="segbtn" data-list="missing" type="button">Vantar</button>
       </div>
       <ul id="countList" class="list"></ul>
+    </section>
+
+    <!-- Fengitími -->
+    <section id="tab-fang" class="panel">
+      <div class="sessionhead">
+        <div><div class="label">Fengitími</div><div class="sessionname">Meðganga reiknuð 143 dagar</div></div>
+        <button id="exportFang" type="button" class="secondary">Sækja CSV</button>
+      </div>
+      <div class="stats">
+        <div class="stat"><span id="fangMated">0</span><small>fengnar</small></div>
+        <div class="stat"><span id="fangOpen">0</span><small>ófengnar</small></div>
+        <div class="stat"><span id="fangTotal">0</span><small>ær alls</small></div>
+      </div>
+      <div class="seg">
+        <button class="segbtn fangseg active" data-fang="open" type="button">Ófengnar</button>
+        <button class="segbtn fangseg" data-fang="ram" type="button">Eftir hrút</button>
+        <button class="segbtn fangseg" data-fang="due" type="button">Burður</button>
+      </div>
+      <ul id="fangList" class="list"></ul>
     </section>
 
     <!-- Burður -->
