@@ -20,7 +20,7 @@
   // ---------- Hjálparföll ----------
   const $ = s => document.querySelector(s);
   const on = (s, ev, fn) => { const el = document.querySelector(s); if (el) el.addEventListener(ev, fn); else console.warn('Vantar ' + s); };
-  const APP_VERSION = '2026-11-27k';
+  const APP_VERSION = '2026-11-27l';
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const p2 = n => String(n).padStart(2, '0');
   const fmtTime = ts => { const d = new Date(ts); return `${p2(d.getHours())}:${p2(d.getMinutes())}`; };
@@ -731,13 +731,16 @@
 
   // Dagsetning með einu ýti: Í dag / Í gær / Fyrradag / Annar dagur (dagatal aðeins ef þarf).
   const isoMinus = n => { const d = new Date(); d.setDate(d.getDate() - n); return `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}`; };
+  const MON = ['jan', 'feb', 'mar', 'apr', 'maí', 'jún', 'júl', 'ágú', 'sep', 'okt', 'nóv', 'des'];
+  const shortDate = iso => { const [y, m, d] = String(iso).split('-'); return d ? `${+d}. ${MON[+m - 1]}` : iso; };
+  const CAL = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15" rx="2"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg>';
   function dateChipsHtml(value) {
     const quick = [[0, 'Í dag'], [1, 'Í gær'], [2, 'Fyrradag']];
     const isQuick = quick.some(([n]) => isoMinus(n) === value);
-    return `<div class="fl">Dagsetning</div>
-      <div class="chips datechips">${quick.map(([n, t]) => `<button type="button" data-d="${isoMinus(n)}" class="${isoMinus(n) === value ? 'on' : ''}">${t}</button>`).join('')}
-        <label class="otherdate${isQuick ? '' : ' on'}"><span>${isQuick ? 'Annar dagur' : esc(fmtIsDate(value))}</span><input type="date" name="dateother" max="${isoToday()}" value="${esc(value)}" aria-label="Velja annan dag"></label></div>
-      <input type="hidden" name="date" value="${esc(value)}">`;
+    return `<div class="field"><div class="fl">Dagsetning</div>
+      <div class="segctl datechips">${quick.map(([n, t]) => `<button type="button" data-d="${isoMinus(n)}" class="${isoMinus(n) === value ? 'on' : ''}">${t}</button>`).join('')}
+        <label class="otherdate${isQuick ? '' : ' on'}">${CAL}<span>${isQuick ? 'Annað' : esc(shortDate(value))}</span><input type="date" name="dateother" max="${isoToday()}" value="${esc(value)}" aria-label="Velja annan dag"></label></div>
+      <input type="hidden" name="date" value="${esc(value)}"></div>`;
   }
   function wireDateChips(root, onChange) {
     const hidden = root.querySelector('[name=date]'), other = root.querySelector('[name=dateother]');
@@ -745,7 +748,7 @@
       hidden.value = v;
       root.querySelectorAll('.datechips [data-d]').forEach(b => b.classList.toggle('on', b.dataset.d === v && src !== 'other'));
       const lab = root.querySelector('.otherdate'); lab.classList.toggle('on', src === 'other');
-      lab.querySelector('span').textContent = src === 'other' ? fmtIsDate(v) : 'Annar dagur';
+      lab.querySelector('span').textContent = src === 'other' ? shortDate(v) : 'Annað';
       if (onChange) onChange(v);
     };
     root.querySelectorAll('.datechips [data-d]').forEach(b => b.addEventListener('click', () => set(b.dataset.d, 'quick')));
@@ -773,19 +776,15 @@
       const body = `
         ${prev ? `<div class="notice">Síðasta fang: ${esc(fmtIsDate(prev.date))} – ${esc(ramLabel(prev.ram))}. Ný skráning merkir að hún hafi gengið aftur.</div>` : ''}
         ${dateChipsHtml(isoToday())}
-        <div class="fl">Aðferð</div>
-        <div class="chips methodchips">${Object.entries(METHODS).map(([k, v]) => `<button type="button" data-m="${k}">${v}</button>`).join('')}</div>
-        <input type="hidden" name="method" value="natturulegt">
-        <div class="seg ramsrc">
-          <button type="button" class="segbtn active" data-src="own">Hrútar á búinu (${rams.length})</button>
-          ${ai.length ? `<button type="button" class="segbtn" data-src="ai">Sæðingarhrútar (${ai.length})</button>` : ''}
-        </div>
-        <div class="label">Raðað eftir vernd lamba gegn riðu – skyldir hrútar neðst</div>
+        <div class="field"><div class="fl">Aðferð</div>
+        <div class="segctl methodchips">${Object.entries(METHODS).map(([k, v]) => `<button type="button" data-m="${k}">${v}</button>`).join('')}</div>
+        <input type="hidden" name="method" value="natturulegt"></div>
+        <div class="field"><div class="fl ramhdr"><span id="ramSrcName">Hrútar á búinu</span><small>Bestu gegn riðu efst · skyldir neðst</small></div>
         <div class="ramlist" data-list="own">${rams.map(ramBtn).join('') || '<p class="hint">Engir hrútar á lífi í gögnunum.</p>'}</div>
         ${ai.length ? `<div class="ramlist" data-list="ai" hidden>
           <div class="chips aifilter">${['Allir', 'Hyrndur', 'Kollóttur', 'Feldhrútur', 'Forystuhrútur'].map((g, i) => `<button type="button" data-f="${g}" class="${i ? '' : 'on'}">${g === 'Allir' ? 'Allir' : g.replace('ur', 'ir').replace('Feldhrútir', 'Feld').replace('Forystuhrútir', 'Forystu')}</button>`).join('')}</div>
-          ${ai.map(ramBtn).join('')}</div>` : ''}
-        <label class="fl">Eða annar hrútur / sæðingarhrútur<input name="ramfree" placeholder="t.d. nafn sæðingarhrúts"></label>
+          ${ai.map(ramBtn).join('')}</div>` : ''}</div>
+        <label class="fl">Annar hrútur (ekki á lista)<input name="ramfree" placeholder="Nafn eða númer"></label>
         <label class="fl">Athugasemd<input name="note" placeholder="Valfrjálst"></label>
         <p class="err" id="fangErr"></p>`;
       const dlg = $('#dlg');
@@ -799,10 +798,9 @@
       }));
       dlg.querySelector('[name=ramfree]').addEventListener('input', () => { chosen = ''; dlg.querySelectorAll('.ramopt').forEach(x => x.classList.remove('on')); });
       const showSrc = src => {
-        dlg.querySelectorAll('.ramsrc .segbtn').forEach(x => x.classList.toggle('active', x.dataset.src === src));
+        dlg.querySelector('#ramSrcName').textContent = src === 'ai' ? `Sæðingarhrútar (${ai.length})` : `Hrútar á búinu (${rams.length})`;
         dlg.querySelectorAll('.ramlist').forEach(x => { x.hidden = x.dataset.list !== src; });
       };
-      dlg.querySelectorAll('.ramsrc .segbtn').forEach(b => b.addEventListener('click', () => showSrc(b.dataset.src)));
       dlg.querySelectorAll('.aifilter [data-f]').forEach(b => b.addEventListener('click', () => {
         dlg.querySelectorAll('.aifilter [data-f]').forEach(x => x.classList.toggle('on', x === b));
         dlg.querySelectorAll('[data-list=ai] .ramopt').forEach(x => { x.hidden = b.dataset.f !== 'Allir' && x.dataset.grp !== b.dataset.f; });
