@@ -20,7 +20,7 @@
   // ---------- Hjálparföll ----------
   const $ = s => document.querySelector(s);
   const on = (s, ev, fn) => { const el = document.querySelector(s); if (el) el.addEventListener(ev, fn); else console.warn('Vantar ' + s); };
-  const APP_VERSION = '2026-11-27f';
+  const APP_VERSION = '2026-11-27g';
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const p2 = n => String(n).padStart(2, '0');
   const fmtTime = ts => { const d = new Date(ts); return `${p2(d.getHours())}:${p2(d.getMinutes())}`; };
@@ -931,10 +931,21 @@
     try {
       const obj = JSON.parse(await f.text());
       if (!Array.isArray(obj.animals) || !obj.animals.length) throw new Error('Engir gripir í skránni');
+      const nAi = obj.animals.filter(a => a.status === 'Sæðingarhrútur').length;
+      const nOwn = obj.animals.length - nAi;
       if (mode === 'cloud') {
+        const badBefore = store.get('outbox_villur', []).length;
         uploadAnimals(obj);
-        alert(`Sendi ${obj.animals.length} gripi í sameiginlega gagnagrunninn (${obj.source}). Allir símar uppfærast sjálfkrafa.`);
-        reloadCloud();
+        setSync('busy', 'Sendi gripi…');
+        // Bíða þar til sendingu er lokið, sækja svo gögnin aftur og staðfesta.
+        const t0 = Date.now();
+        while (outbox.some(o => o.k === 'gripir.upsert') && Date.now() - t0 < 60000) await new Promise(r => setTimeout(r, 500));
+        const badAfter = store.get('outbox_villur', []);
+        if (badAfter.length > badBefore) { alert('Villa við að senda gripi í gagnagrunninn:\n' + badAfter[badAfter.length - 1].err); return; }
+        if (outbox.some(o => o.k === 'gripir.upsert')) { alert('Ekkert netsamband – gripirnir sendast þegar samband kemst á.'); return; }
+        await loadCloud(); refreshUi(true);
+        const aiNow = DATA.animals.filter(a => a.status === 'Sæðingarhrútur').length;
+        alert(`Komið í sameiginlega gagnagrunninn:\n• ${nOwn} gripir úr Fjárvís\n• ${nAi} sæðingarhrútar í skránni (${aiNow} í grunninum)\n\nSkrá: ${obj.source} (${obj.updated})${nAi ? '' : '\n\nATH: Engir sæðingarhrútar í þessari skrá – er þetta nýjasta útgáfan af fjarapp-gogn.json?'}`);
       } else {
         if (!store.set('data', obj)) throw new Error('Tókst ekki að vista í tækinu');
         alert(`Hlóð inn ${obj.animals.length} gripum (${obj.source}, ${obj.updated}).`);
