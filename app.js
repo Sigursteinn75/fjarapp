@@ -20,7 +20,7 @@
   // ---------- Hjálparföll ----------
   const $ = s => document.querySelector(s);
   const on = (s, ev, fn) => { const el = document.querySelector(s); if (el) el.addEventListener(ev, fn); else console.warn('Vantar ' + s); };
-  const APP_VERSION = '2026-11-27i';
+  const APP_VERSION = '2026-11-27j';
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const p2 = n => String(n).padStart(2, '0');
   const fmtTime = ts => { const d = new Date(ts); return `${p2(d.getHours())}:${p2(d.getMinutes())}`; };
@@ -404,6 +404,35 @@
       <div class="stack">${GENO_GROUPS.map(([k, , c]) => gc[k] ? `<div style="width:${gc[k] / live.length * 100}%;background:${c}"></div>` : '').join('')}</div>
       <div class="legend">${GENO_GROUPS.map(([k, t, c]) => `<span><i style="background:${c}"></i>${t} ${gc[k] || 0}</span>`).join('')}</div></div>`;
 
+    // Samanburður á milli ára: (1) riðuvernd eftir árgöngum, (2) sauðburðarár á móti ári.
+    const cohorts = {};
+    for (const a of live) { const y = Number(a.year); if (!y) continue; const c = cohorts[y] = cohorts[y] || { n: 0 }; c.n++; const k = genoClass(a.geno); c[k] = (c[k] || 0) + 1; }
+    const cohortYears = Object.keys(cohorts).map(Number).sort((a, b) => a - b).filter(y => cohorts[y].n >= 3);
+    const pctR = c => Math.round(((c.rr || 0) + (c.r || 0)) / c.n * 100);
+    const cohortRows = cohortYears.map(y => { const c = cohorts[y];
+      return `<div class="yrow"><span class="yy">${y}</span>
+        <div class="stack sm">${GENO_GROUPS.map(([k, , col]) => c[k] ? `<div style="width:${c[k] / c.n * 100}%;background:${col}"></div>` : '').join('')}</div>
+        <span class="yp"><b>${pctR(c)}%</b><span class="lbl"> · ${c.n}</span></span></div>`; }).join('');
+    const trend = cohortYears.length >= 2 ? pctR(cohorts[cohortYears[cohortYears.length - 1]]) - pctR(cohorts[cohortYears[0]]) : 0;
+
+    const lambYear = iso => { const d = new Date(iso); return d.getMonth() >= 6 ? d.getFullYear() + 1 : d.getFullYear(); }; // fang í nóv–des → sauðburður næsta vor
+    const seasons = {};
+    const S = y => (seasons[y] = seasons[y] || { mated: new Set(), fetus: new Map(), births: 0, lambs: 0 });
+    for (const x of matings) S(lambYear(x.date + 'T12:00')).mated.add(x.ewe);
+    for (const e of events.filter(e => e.type === 'fetus')) { const s = S(lambYear(e.ts)); const prev = s.fetus.get(e.num); if (!prev || prev.ts < e.ts) s.fetus.set(e.num, e); }
+    for (const b of births) if (b.date) { const s = S(Number(b.date.slice(0, 4))); s.births++; s.lambs += b.lambs.length; }
+    const seasonYears = Object.keys(seasons).map(Number).sort((a, b) => b - a).slice(0, 5);
+    const dash = v => v ? v : '–';
+    const seasonRows = seasonYears.map(y => { const s = seasons[y]; const exp = [...s.fetus.values()].reduce((t, f) => t + Number(f.value), 0);
+      return `<tr><td>${y}</td><td>${dash(s.mated.size)}</td><td>${dash(exp)}</td><td>${dash(s.lambs)}</td><td>${s.births ? (s.lambs / s.births).toFixed(2).replace('.', ',') : '–'}</td></tr>`; }).join('');
+
+    const compare = `<div class="hcard"><div class="hrow"><h3>Samanburður á milli ára</h3>${cohortYears.length >= 2 ? `<span class="cnt ${trend > 0 ? 'ok' : trend < 0 ? 'bad' : 'none'}">${trend > 0 ? '+' : ''}${trend} prósentustig</span>` : ''}</div>
+      <div class="lbl" style="margin:6px 0 4px">Hlutfall með ARR eftir fæðingarárgangi (lifandi gripir)</div>
+      <div class="years">${cohortRows || '<p class="lbl">Engin gögn um fæðingarár.</p>'}</div>
+      <div class="lbl" style="margin:12px 0 4px">Eftir sauðburðarári</div>
+      ${seasonRows ? `<table class="ytable"><thead><tr><th>Ár</th><th>Fengnar</th><th>Fóstur</th><th>Fædd lömb</th><th>Lömb/á</th></tr></thead><tbody>${seasonRows}</tbody></table>`
+        : '<p class="lbl" style="margin:4px 0">Fyllist út þegar fang, fósturtalning og burður eru skráð – þá sést samanburður við fyrri ár.</p>'}</div>`;
+
     // Reitir
     const sc = Object.keys(session.scanned).length;
     const tiles = `<div class="tiles">
@@ -447,7 +476,7 @@
         <div class="counts"><div><div class="big">${live.length}</div><div class="sub2">lifandi gripir</div></div>
           <div class="mini"><div><b>${ewes.length}</b><span class="sub2">ær</span></div><div><b>${rams.length}</b><span class="sub2">hrútar</span></div>${lambsYear ? `<div><b>${lambsYear}</b><span class="sub2">fædd ${now.getFullYear()}</span></div>` : ''}${others ? `<div><b>${others}</b><span class="sub2">annað</span></div>` : ''}</div></div>
       </div>
-      <div class="hgrid">${season}${riða}${tiles}${todo}${feedHtml}</div>`;
+      <div class="hgrid">${season}${riða}${tiles}${todo}${compare}${feedHtml}</div>`;
 
     on('#farmName', 'click', () => { const v = prompt('Nafn bús eða hjarðar (aðeins í þessu tæki):', farm); if (v && v.trim()) { store.set('farmName', v.trim()); renderHome(); } });
     el.querySelectorAll('[data-go]').forEach(b => b.addEventListener('click', () => {

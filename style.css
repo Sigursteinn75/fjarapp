@@ -161,6 +161,16 @@ main { padding-bottom: 12px; }
 .cnt { font-size: 12px; font-weight: 700; padding: 2px 9px; border-radius: 999px; }
 .cnt.warn { background: var(--warn-soft); color: var(--warn); } .cnt.bad { background: var(--bad-soft); color: var(--bad); } .cnt.none { background: var(--none-soft); color: var(--muted); } .cnt.ok { background: var(--ok-soft); color: var(--ok); }
 .feed li { font-size: 14px; }
+.years { display: grid; gap: 6px; }
+.yrow { display: grid; grid-template-columns: 40px 1fr 72px; align-items: center; gap: 8px; }
+.yrow .yy { font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.yrow .yp { font-size: 13px; text-align: right; font-variant-numeric: tabular-nums; }
+.stack.sm { height: 12px; margin-top: 0; }
+.ytable { width: 100%; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
+.ytable th { text-align: right; color: var(--muted); font-weight: 500; padding: 4px 2px; border-bottom: 1px solid var(--line); }
+.ytable td { text-align: right; padding: 6px 2px; border-bottom: 1px solid var(--line); }
+.ytable th:first-child, .ytable td:first-child { text-align: left; }
+.ytable tr:first-child td { font-weight: 700; }
 .menu { display: grid; gap: 8px; }
 .menu button { text-align: left; background: var(--surface); color: var(--ink); border: 1px solid var(--line); padding: 14px; display: flex; justify-content: space-between; }
 
