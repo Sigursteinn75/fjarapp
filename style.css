@@ -375,3 +375,9 @@ details.fates summary { font-size: 13px; color: var(--accent); font-weight: 600;
 .mbar.fj > div { background: #5b8fc9; opacity: .85; }
 #fjallCard .yrow { grid-template-columns: 40px 1fr 104px; }
 #fjallCard .yp { white-space: nowrap; }
+
+/* Lambadauði hrúta */
+.ldcompare { margin-top: 6px; font-size: 13px; padding: 6px 10px; border-radius: 8px; }
+.ldcompare.ok { background: var(--ok-soft); }
+.ldcompare.bad { background: var(--bad-soft); }
+.ramopt .sub.offs { color: #8a5a2f; }

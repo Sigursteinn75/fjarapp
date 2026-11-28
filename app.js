@@ -20,7 +20,7 @@
   // ---------- Hjálparföll ----------
   const $ = s => document.querySelector(s);
   const on = (s, ev, fn) => { const el = document.querySelector(s); if (el) el.addEventListener(ev, fn); else console.warn('Vantar ' + s); };
-  const APP_VERSION = '2026-11-28j';
+  const APP_VERSION = '2026-11-28k';
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const p2 = n => String(n).padStart(2, '0');
   const fmtTime = ts => { const d = new Date(ts); return `${p2(d.getHours())}:${p2(d.getMinutes())}`; };
@@ -36,6 +36,24 @@
   const fitaTxt = v => scaleLabel(v, ['1', '2', '3', '4', '5']);
   const avgOf = (l, k) => { const v = l.map(x => x[k]).filter(x => x != null && !isNaN(x)); return v.length ? v.reduce((s, x) => s + x, 0) / v.length : null; };
   const kgTxt = v => v == null ? '–' : v.toFixed(1).replace('.', ',');
+  const pct1 = v => v.toFixed(1).replace('.', ',') + '%';
+  // Lambadauði hjarðar eftir árum: { ár: { dead, tot } } (tot = líflömb fædd á búinu + sláturlömb + dauð lömb)
+  function herdLambYears() {
+    const Y = {}; const g = y => (Y[y] = Y[y] || { dead: 0, tot: 0 });
+    for (const d of lambDeaths) if (d.ar) { g(d.ar).dead++; g(d.ar).tot++; }
+    for (const s of slaughter) if (s.tegund === 'lamb') g(s.ar).tot++;
+    for (const a of DATA.animals) if (/^\d\d-\d\d\d$/.test(a.num) && (a.status === 'Lifandi' || a.status === 'Dautt') && (!a.farm || a.farm.split('/')[0] === 'Göngustaðir') && Number(a.year)) g(Number(a.year)).tot++;
+    return Y;
+  }
+  // Afkvæmatölur hrúts (eða ær): líflömb, sláturlömb og dauð lömb undan grip
+  function offspringStats(num, key /* 'fadir' | 'modir' */) {
+    const sdKey = key === 'modir' ? 'dam' : 'sire';
+    const sl = slaughter.filter(s => s.tegund === 'lamb' && numOf(s[key]) === num);
+    const dead = lambDeaths.filter(d => numOf(d[key]) === num);
+    const kept = DATA.animals.filter(x => /^\d\d-\d\d\d$/.test(x.num) && numOf(x[sdKey]) === num && x.status !== OTHER_FARM);
+    const tot = sl.length + dead.length + kept.length;
+    return { sl, dead, kept, tot, deadPct: tot ? dead.length / tot * 100 : null, kg: avgOf(sl.filter(s => s.kg != null), 'kg'), gerd: avgOf(sl, 'gerd') };
+  }
   const OTHER_FARM = 'Annað bú';   // forfeður frá öðrum búum / sæðingastöðvum (úr ættartrjám Fjárvís)
   const NOT_DEAD = ['Lifandi', 'Lamb', 'Sæðingarhrútur', OTHER_FARM];
   const age = a => a.isLamb && a.birth
@@ -785,9 +803,14 @@
     const prodInfo = offYears.length ? `<div class="recent"><h4>Lömb ${isEweP ? 'undan henni' : 'undan honum'}</h4>
       <table class="ytable lambtable"><thead><tr><th>Ár</th><th>Líf</th><th>Slátur</th><th>Dauð</th><th>${isEweP ? 'Samt. kg' : 'Fallþ.'}</th><th>Gerð</th></tr></thead><tbody>
       ${offYears.slice(0, 8).map(y => { const l = offL.filter(s => s.ar === y), k = kept.filter(x => keptYear(x) === y), d = deadL.filter(x => x.ar === y);
-        return `<tr><td>${y}</td><td>${k.length || '–'}</td><td>${l.length || '–'}</td><td${d.length ? ` class="dead" title="${esc(deadSum(d))}"` : ''}>${d.length || '–'}</td><td>${l.length ? kgTxt(isEweP ? l.reduce((t, s) => t + s.kg, 0) : avgOf(l, 'kg')) : '–'}</td><td>${l.length ? gerdTxt(avgOf(l, 'gerd')) : '–'}</td></tr>`; }).join('')}
+        const tY = k.length + l.length + d.length;
+        return `<tr><td>${y}</td><td>${k.length || '–'}</td><td>${l.length || '–'}</td><td${d.length ? ` class="dead" title="${esc(deadSum(d))}"` : ''}>${d.length ? (isEweP ? d.length : `${d.length} · ${Math.round(d.length / tY * 100)}%`) : '–'}</td><td>${l.length ? kgTxt(isEweP ? l.reduce((t, s) => t + s.kg, 0) : avgOf(l, 'kg')) : '–'}</td><td>${l.length ? gerdTxt(avgOf(l, 'gerd')) : '–'}</td></tr>`; }).join('')}
       </tbody></table>
       <div class="sub">Alls ${kept.length} líflömb, ${offL.length} sláturlömb og ${deadL.length} dauð${deadL.length ? ` (${esc(deadSum(deadL))})` : ''}${offL.length ? ` · meðalfallþungi ${kgTxt(avgOf(offL, 'kg'))} kg · gerð ${gerdTxt(avgOf(offL, 'gerd'))}` : ''}</div>
+      ${!isEweP && offYears.length ? (() => { const H = herdLambYears(); const yrs = offYears.filter(y => H[y]); const tot = kept.length + offL.length + deadL.length;
+        const hD = yrs.reduce((s, y) => s + H[y].dead, 0), hT = yrs.reduce((s, y) => s + H[y].tot, 0);
+        const mine = tot ? deadL.length / tot * 100 : 0, herd = hT ? hD / hT * 100 : 0;
+        return `<div class="ldcompare ${mine <= herd ? 'ok' : 'bad'}"><b>Lambadauði undan honum: ${pct1(mine)}</b> (${deadL.length} af ${tot}) · hjörðin sömu ár: ${pct1(herd)}</div>`; })() : ''}
       ${kept.length ? `<div class="kchips">${kept.sort((p, q) => keptYear(q) - keptYear(p) || q.num.localeCompare(p.num)).slice(0, 30).map(keptChip).join('')}${kept.length > 30 ? `<span class="sub">+${kept.length - 30} fleiri</span>` : ''}</div>` : ''}</div>` : '';
     const lcull = a.status === 'Lifandi' ? lastCull(a.num) : null;
     const cullInfo = lcull ? `<div class="notice warn"><strong>Merkt til förgunar:</strong> ${esc(cullReason(lcull.value))}${cullNote(lcull.value) ? ' – ' + esc(cullNote(lcull.value)) : ''} <span class="sub">(${esc(fmtDate(lcull.ts))})</span></div>` : '';
@@ -1065,6 +1088,7 @@
             <span class="ramhead"><strong>${esc(label(r))}</strong><span class="gchip ${genoInfo(r.geno).cls}">${esc(r.geno || '–')}</span></span>
             ${r.status === 'Sæðingarhrútur' ? `<span class="sub">${esc(r.horns || '')} · ${esc(r.note || '')}</span>` : ''}
             <span class="sub">Lömb: ${esc(offspringText(o))}</span>
+            ${(os => os.tot ? `<span class="sub offs">Afkvæmi á búinu: ${os.tot} lömb · dauði ${pct1(os.deadPct)}${os.kg != null ? ` · ${kgTxt(os.kg)} kg · ${gerdTxt(os.gerd)}` : ''}</span>` : '')(offspringStats(r.num, 'fadir'))}
             <span class="sub">${o.pR ? `<b>${o.pR}%</b> fá ARR${o.pRR ? ` · ${o.pRR}% RR` : ''}` : 'Ekkert lamb fær ARR'}${o.unknown ? ` · ${o.unknown}% óvíst` : ''}</span>
             ${k.map(t => `<span class="kinwarn">⚠ ${esc(t)}</span>`).join('')}
           </button>`;
