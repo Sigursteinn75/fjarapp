@@ -20,7 +20,7 @@
   // ---------- Hjálparföll ----------
   const $ = s => document.querySelector(s);
   const on = (s, ev, fn) => { const el = document.querySelector(s); if (el) el.addEventListener(ev, fn); else console.warn('Vantar ' + s); };
-  const APP_VERSION = '2026-11-28aq';
+  const APP_VERSION = '2026-11-28ar';
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const p2 = n => String(n).padStart(2, '0');
   const fmtTime = ts => { const d = new Date(ts); return `${p2(d.getHours())}:${p2(d.getMinutes())}`; };
@@ -1475,7 +1475,7 @@
         <div class="hrow"><strong>Hrútar</strong><span class="cnt ${rNow.ok ? 'ok' : 'bad'}">${rNow.ok ? 'Uppfyllt' : 'Ekki uppfyllt'}</span></div>
         <div class="hrow"><span><span class="num2">${rNow.top.length}</span><span class="lbl"> / ${rams.length} V/V eða V/MV</span></span><span class="lbl">${pct1r(rNow.pct)} · markmið &gt;${rNow.t.pct}%</span></div>
         ${ramLine(rNow)}
-        <div class="lbl rpnote">Hinir eiga að vera ${rNow.t.restTxt} og fullgreindir.${rNow.bad.length ? ` <button type="button" class="linkbtn" data-rp="ramsbad">${rNow.bad.length} uppfylla það ekki ›</button>` : ''}</div>
+        <div class="lbl rpnote">Hinir eiga að vera ${esc(rNow.t.restTxt)} og fullgreindir.${rNow.bad.length ? ` <button type="button" class="linkbtn" data-rp="ramsbad">${rNow.bad.length} uppfylla það ekki ›</button>` : ''}</div>
         ${rNext ? `<div class="lbl rpnote">Haust ${rNext.y}: &gt;${rNext.t.pct}% → minnst <b>${rNext.need}</b> af ${rams.length} V/V eða V/MV${rNext.top.length < rNext.need ? ` (vantar ${rNext.need - rNext.top.length})` : ' ✓'}</div>` : ''}
         <div class="rpchips">${rams.slice().sort((p, q) => RIDU_BINS.findIndex(b => b[0] === binOf(p)) - RIDU_BINS.findIndex(b => b[0] === binOf(q))).map(a => { const bi = RIDU_BINS.find(b => b[0] === binOf(a));
           return `<button type="button" data-rpnum="${esc(a.num)}" style="border-color:${bi[2]}"><i style="background:${bi[2]}"></i>${esc(a.name || a.num)} <small>${bi[1]}${rc.get(a.num).full ? '' : '?'}</small></button>`; }).join('')}</div>
