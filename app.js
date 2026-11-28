@@ -20,7 +20,7 @@
   // ---------- Hjálparföll ----------
   const $ = s => document.querySelector(s);
   const on = (s, ev, fn) => { const el = document.querySelector(s); if (el) el.addEventListener(ev, fn); else console.warn('Vantar ' + s); };
-  const APP_VERSION = '2026-11-27n';
+  const APP_VERSION = '2026-11-28a';
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const p2 = n => String(n).padStart(2, '0');
   const fmtTime = ts => { const d = new Date(ts); return `${p2(d.getHours())}:${p2(d.getMinutes())}`; };
@@ -30,17 +30,20 @@
   const fmtIsDate = s => s ? `${s.slice(8, 10)}.${s.slice(5, 7)}.${s.slice(0, 4)}` : '';
   const normEid = s => String(s || '').replace(/\D/g, '');
   const label = a => a ? `${a.num}${a.name ? ' ' + a.name : ''}` : '';
+  const OTHER_FARM = 'Annað bú';   // forfeður frá öðrum búum / sæðingastöðvum (úr ættartrjám Fjárvís)
+  const NOT_DEAD = ['Lifandi', 'Lamb', 'Sæðingarhrútur', OTHER_FARM];
   const age = a => a.isLamb && a.birth
     ? (d => `${d} ${d === 1 ? 'dags' : 'daga'} (f. ${fmtIsDate(a.birth)})`)(Math.max(0, Math.round((Date.now() - new Date(a.birth + 'T12:00')) / 864e5)))
     : a.year ? `${new Date().getFullYear() - Number(a.year)} ára (f. ${a.year})` : '';
   const debounce = (fn, ms) => { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; };
 
-  const ALLELE = { R: 'ARR (verndandi)', T: 'T137 (mögulega verndandi)', N: 'N138', C: 'C151', H: 'H154', '-': 'villigerð (engin vernd)', '?': 'óþekkt' };
+  const ALLELE = { R: 'ARR (verndandi)', T: 'T137 (mögulega verndandi)', N: 'N138', C: 'C151', H: 'H154', V: 'V136 (áhættuarfgerð)', '-': 'villigerð (engin vernd)', '?': 'óþekkt' };
   function genoInfo(g) {
     if (!g) return { cls: 'g-none', text: 'Ekki skráð' };
     const parts = g.split('').map(c => ALLELE[c] || c).join(' + ');
     let cls = 'g-other';
-    if (g === 'RR') cls = 'g-rr';
+    if (g.includes('V')) cls = 'g-bad';
+    else if (g === 'RR') cls = 'g-rr';
     else if (g.includes('R')) cls = 'g-r';
     else if (g.includes('T')) cls = 'g-t';
     else if (/^[-?]+$/.test(g)) cls = g.includes('-') ? 'g-wild' : 'g-none';
@@ -75,9 +78,13 @@
         color: '', horns: '', status: 'Lamb', geno: '', birth: b.date, lambNote: l.note || '' };
       byNum.set(a.num, a); if (a.eid) byEid.set(normEid(a.eid), a);
     });
-    aiAnimals = aiRams.filter(r => !byNum.has(r.num)).map(r => ({ eid: '', num: r.num, name: r.name, year: '20' + r.num.slice(0, 2), sex: 'Hrútur',
-      sire: '', dam: '', color: '', horns: r.group || '', status: 'Sæðingarhrútur', geno: r.geno || '', prp: r.prp || '',
-      note: `${r.region || ''}${r.isNew ? ' · nýr' : ''}` }));
+    // Sæðingarhrútar úr hrútaskrá. Ef hrúturinn er líka til sem forfaðir af öðru búi (úr ættartrjám Fjárvís) fær hann foreldra þaðan.
+    aiAnimals = aiRams.filter(r => !byNum.has(r.num) || byNum.get(r.num).status === OTHER_FARM).map(r => {
+      const base = byNum.get(r.num) || {};
+      return { eid: '', num: r.num, name: r.name, year: '20' + r.num.slice(0, 2), sex: 'Hrútur',
+        sire: base.sire || '', dam: base.dam || '', color: base.color || '', horns: r.group || '', status: 'Sæðingarhrútur', geno: r.geno || base.geno || '', prp: r.prp || '',
+        farm: base.farm || '', note: `${r.region || ''}${r.isNew ? ' · nýr' : ''}` };
+    });
     for (const a of aiAnimals) byNum.set(a.num, a);
     live = DATA.animals.filter(a => a.status === 'Lifandi');
   }
@@ -170,9 +177,11 @@
   window.addEventListener('online', () => flush());
 
   const fromRow = r => ({ eid: r.eid || '', num: r.num, name: r.nafn || '', year: r.faedingarar || '', sex: r.kyn || '', sire: r.fadir || '',
-    dam: r.modir || '', color: r.litur || '', horns: r.horn || '', status: r.stada || '', geno: r.arfgerd || '', note: r.athugasemd || '' });
+    dam: r.modir || '', color: r.litur || '', horns: r.horn || '', status: r.stada || '', geno: r.arfgerd || '', note: r.athugasemd || '',
+    farm: r.bu || '', fid: r.fjarvis_id || '' });
   const toRow = a => ({ num: a.num, eid: a.eid || null, nafn: a.name || null, faedingarar: a.year || null, kyn: a.sex || null, fadir: a.sire || null,
     modir: a.dam || null, litur: a.color || null, horn: a.horns || null, stada: a.status || null, arfgerd: a.geno || null, athugasemd: a.note || null,
+    bu: a.farm || null, fjarvis_id: a.fid ? Number(a.fid) : null,
     heimild: a.source || null, uppfaert: new Date().toISOString() });
 
   async function loadCloud() {
@@ -360,7 +369,9 @@
       if (!n.ref) return `<div class="pcard empty"><span class="psex ${n.sex === 'H' ? 'm' : 'f'}"></span><span class="pnum">óþekkt</span></div>`;
       const x = n.a, name = x ? x.name : n.ref.split(' ').slice(1).join(' ');
       const geno = x && x.geno ? `<span class="gchip ${genoInfo(x.geno).cls}">${esc(x.geno)}</span>` : '';
-      const sub = x ? (x.status === 'Sæðingarhrútur' ? 'sæðingarhr.' : x.year ? `f. ${x.year}` : '') : '';
+      // Sæðingarhrútar: "sæð.stöð"; annars fæðingarbú (fyrri hluti "fæðingarbú/núverandi bú"), ekki sýnt ef Göngustaðir
+      const farmShort = !x || !x.farm ? '' : /Sæðingastöð$/.test(x.farm) ? 'sæð.stöð' : (b => b === 'Göngustaðir' ? '' : b)(x.farm.split('/')[0]);
+      const sub = x ? (x.status === 'Sæðingarhrútur' ? 'sæðingarhr.' : farmShort || (x.year ? `f. ${x.year}` : '')) : '';
       return `<${x ? `button type="button" data-num="${esc(x.num)}"` : 'div'} class="pcard${x ? ' known' : ''}">
         <span class="psex ${n.sex === 'H' ? 'm' : 'f'}"></span>
         <span class="pnum">${esc(n.num)}</span>${name ? `<span class="pname">${esc(name)}</span>` : ''}
@@ -559,7 +570,7 @@
     const g = genoInfo(a.geno);
     const al = alerts[a.num] || [];
     const seen = session.scanned[a.num];
-    const dead = a.status && !['Lifandi', 'Lamb', 'Sæðingarhrútur'].includes(a.status);
+    const dead = a.status && !NOT_DEAD.includes(a.status);
     const mine = events.filter(e => e.num === a.num).slice(-5).reverse();
     const isEwe = a.sex === 'Ær' && a.status === 'Lifandi';
     const myBirths = births.filter(b => b.damNum === a.num || b.dam === label(a));
@@ -590,6 +601,7 @@
       ${al.length ? `<div class="alertbar">${al.map(t => `<div>⚠ ${esc(t)}</div>`).join('')}</div>` : ''}
       ${dead ? `<div class="notice bad"><strong>${esc(a.status)}</strong>${a.note ? ' – ' + esc(a.note) : ''}</div>` : ''}
       ${a.status === 'Sæðingarhrútur' ? `<div class="notice">Sæðingarhrútur úr hrútaskrá · ${esc(a.horns || '')} · ${esc(a.note || '')}</div>` : ''}
+      ${a.status === OTHER_FARM ? `<div class="notice">Forfaðir af öðru búi${a.farm ? ': ' + esc(a.farm) : ''} (úr ættartré Fjárvís)</div>` : ''}
       ${a.isLamb ? `<div class="notice">Lamb skráð í appinu – fætt ${esc(fmtIsDate(a.birth))}${a.lambNote ? ' · ' + esc(a.lambNote) : ''}</div>` : ''}
       ${opts.repeat ? `<div class="notice">Þegar skönnuð í þessari talningu kl. ${fmtTime(seen)}</div>` : ''}
       <div class="idrow"><span class="num">${esc(a.isLamb && a.num.startsWith('L-') ? 'Lamb' : a.num)}</span><span class="name">${esc(a.name || (a.isLamb ? '' : '(nafnlaus)'))}</span></div>
@@ -602,6 +614,7 @@
         <div><dt>Móðir</dt><dd>${esc(a.dam || '–')}</dd></div>
         <div><dt>Litur</dt><dd>${esc(a.color || '–')}</dd></div>
         <div><dt>Horn</dt><dd>${esc(a.horns || '–')}</dd></div>
+        ${a.farm && a.status !== OTHER_FARM ? `<div><dt>Bú</dt><dd>${esc(a.farm)}</dd></div>` : ''}
       </dl>
       ${fangInfo}
       ${fetusInfo}
@@ -669,7 +682,7 @@
       .sort((p, r) => (p.status === 'Lifandi' || p.status === 'Lamb' ? 0 : 1) - (r.status === 'Lifandi' || r.status === 'Lamb' ? 0 : 1)).slice(0, 12);
     if (hits.length === 1) { $('#searchResults').innerHTML = ''; show(hits[0]); return; }
     $('#searchResults').innerHTML = hits.length
-      ? hits.map(a => `<button type="button" data-num="${esc(a.num)}">${esc(label(a))} <span class="sub">${esc(a.geno || '')}${a.status && !['Lifandi', 'Lamb', 'Sæðingarhrútur'].includes(a.status) ? ` · ${esc(a.status.toLowerCase())}${a.year ? ' (f. ' + esc(a.year) + ')' : ''}` : ''}</span></button>`).join('')
+      ? hits.map(a => `<button type="button" data-num="${esc(a.num)}">${esc(label(a))} <span class="sub">${esc(a.geno || '')}${a.status && !NOT_DEAD.includes(a.status) ? ` · ${esc(a.status.toLowerCase())}${a.year ? ' (f. ' + esc(a.year) + ')' : ''}` : ''}</span></button>`).join('')
       : '<p class="hint">Ekkert fannst.</p>';
     $('#searchResults').querySelectorAll('button').forEach(b => b.addEventListener('click', () => { $('#searchResults').innerHTML = ''; show(byNum.get(b.dataset.num)); }));
   });

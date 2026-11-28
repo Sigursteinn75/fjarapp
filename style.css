@@ -207,6 +207,8 @@ label.fl { display: grid; gap: 4px; font-size: 13px; color: var(--muted); }
 .gchip.g-rr { background: var(--ok-soft); color: var(--ok); } .gchip.g-r, .gchip.g-t { background: var(--good-soft); color: var(--good); }
 .gchip.g-other { background: var(--info-soft); color: var(--info); } .gchip.g-wild { background: var(--warn-soft); color: var(--warn); }
 .gchip.g-none { background: var(--none-soft); color: var(--none); }
+.g-bad { background: var(--bad-soft); } .g-bad .code { color: var(--bad); }
+.gchip.g-bad { background: var(--bad-soft); color: var(--bad); }
 .list li.grouphead { background: transparent; border: 0; padding: 10px 4px 2px; }
 select { font: inherit; color: var(--ink); background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; width: 100%; }
 
@@ -300,9 +302,9 @@ dialog.peddlg .dlgbtns button[value=cancel] { display: none; }
 .pcard.empty { background: transparent; border-style: dashed; color: var(--muted); }
 .pcard .pnum { font-weight: 700; font-size: 13px; padding-left: 14px; line-height: 1.25; }
 .pcard .pname { font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 1.3; }
-.pcard .pmeta { display: flex; align-items: center; gap: 5px; margin-top: 2px; }
+.pcard .pmeta { display: flex; align-items: center; gap: 5px; margin-top: 2px; overflow: hidden; min-width: 0; }
 .pcard .pmeta .gchip { font-size: 11px; padding: 0 5px; }
-.pcard .pmeta small { font-size: 11px; color: var(--muted); white-space: nowrap; }
+.pcard .pmeta small { font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .psex { display: inline-block; width: 9px; height: 9px; flex: none; }
 .pcard .psex { position: absolute; left: 8px; top: 11px; }
 .psex.m { background: #2a9d8f; border-radius: 2px; }

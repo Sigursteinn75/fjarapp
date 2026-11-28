@@ -31,12 +31,18 @@ create table if not exists public.gripir (
   modir      text,
   litur      text,
   horn       text,
-  stada      text,                      -- Lifandi / Dauður
-  arfgerd    text,                      -- riðuarfgerð, t.d. R-, ?H, --
+  stada      text,                      -- Lifandi / Dautt / Annað bú (forfaðir af öðru búi)
+  arfgerd    text,                      -- riðuarfgerð, t.d. R-, ?H, --, V- (V136)
   athugasemd text,
   heimild    text,                      -- t.d. gripaleit-27_11_2026_LOK.xlsx
   uppfaert   timestamptz not null default now()
 );
+-- Bætt við 2026-11-28 (sjá 2026-11-28_gripir_bu.sql)
+alter table public.gripir
+  add column if not exists bu         text,
+  add column if not exists fjarvis_id bigint,
+  add column if not exists afdrif     text,
+  add column if not exists danardagur date;
 
 -- ---------- Atburðir: þyngd, holdastig, lyfjagjöf, athugasemd ----------
 create table if not exists public.atburdir (
