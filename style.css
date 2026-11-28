@@ -366,3 +366,7 @@ details.fates summary { font-size: 13px; color: var(--accent); font-weight: 600;
 .lambtable td.dead { color: var(--bad); font-weight: 700; }
 .lambtable tr:first-child td { font-weight: 400; }
 .lambtable tr:first-child td.dead { font-weight: 700; }
+/* Lambadauði */
+.mbar.dead > div { background: var(--bad); opacity: .75; }
+#lambDeathCard .yrow { grid-template-columns: 40px 1fr 104px; }
+#lambDeathCard .yp { white-space: nowrap; }

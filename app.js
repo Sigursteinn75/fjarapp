@@ -20,7 +20,7 @@
   // ---------- Hjálparföll ----------
   const $ = s => document.querySelector(s);
   const on = (s, ev, fn) => { const el = document.querySelector(s); if (el) el.addEventListener(ev, fn); else console.warn('Vantar ' + s); };
-  const APP_VERSION = '2026-11-28h';
+  const APP_VERSION = '2026-11-28i';
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const p2 = n => String(n).padStart(2, '0');
   const fmtTime = ts => { const d = new Date(ts); return `${p2(d.getHours())}:${p2(d.getMinutes())}`; };
@@ -602,6 +602,37 @@
         ${topEwes.map(g => slRow(g, `<td>${g.l.length}</td><td>${kgTxt(g.sum)}</td><td>${gerdTxt(avgOf(g.l, 'gerd'))}</td>`)).join('')}</tbody></table>` : ''}
     </div>` : '';
 
+    // Lambadauði eftir árum: dauð lömb / (líflömb fædd á búinu + sláturlömb + dauð lömb)
+    const ownBorn = a => /^\d\d-\d\d\d$/.test(a.num) && (a.status === 'Lifandi' || a.status === 'Dautt') && (!a.farm || a.farm.split('/')[0] === 'Göngustaðir');
+    const LD = {}; const LDy = y => (LD[y] = LD[y] || { dead: [], sl: 0, kept: 0 });
+    for (const d of lambDeaths) if (d.ar) LDy(d.ar).dead.push(d);
+    for (const s of slaughter) if (s.tegund === 'lamb') LDy(s.ar).sl++;
+    for (const a of DATA.animals) if (ownBorn(a) && Number(a.year)) LDy(Number(a.year)).kept++;
+    const ldYears = Object.keys(LD).map(Number).filter(y => LD[y].dead.length && LD[y].sl).sort((a, b) => b - a);
+    const ldTot = y => LD[y].dead.length + LD[y].sl + LD[y].kept;
+    const ldPct = y => LD[y].dead.length / ldTot(y) * 100;
+    const pctTxt = v => v.toFixed(1).replace('.', ',') + '%';
+    const DCAT = [['vor', 'Að vori', '#d85a4a', /vori/], ['sumar', 'Um sumar', '#ef9f27', /sumar/], ['haust', 'Að hausti', '#9b7bc4', /hausti/], ['fjall', 'Vantar af fjalli', '#85b7eb', /fjall/i]];
+    const dcat = f => (DCAT.find(c => c[3].test(f || '')) || DCAT[0])[0];
+    const ldLast5 = ldYears.slice(0, 5).flatMap(y => LD[y].dead);
+    const dc = {}; for (const d of ldLast5) { const k = dcat(d.afdrif); dc[k] = (dc[k] || 0) + 1; }
+    const ldMax = Math.max(1, ...ldYears.slice(0, 10).map(ldPct));
+    const ldAvg5 = ldYears.slice(0, 5).length ? ldYears.slice(0, 5).reduce((s, y) => s + LD[y].dead.length, 0) / ldYears.slice(0, 5).reduce((s, y) => s + ldTot(y), 0) * 100 : 0;
+    const ldY = ldYears[0];
+    const lambDeathCard = ldY ? `<div class="hcard" id="lambDeathCard"><div class="hrow"><h3>Lambadauði ${ldY}</h3><span class="cnt ${ldPct(ldY) <= ldAvg5 ? 'ok' : 'bad'}">${pctTxt(ldPct(ldY))}</span></div>
+      <div class="kpis">
+        <div><b>${LD[ldY].dead.length}</b><span class="lbl">lömb dauð eða vantar af ${ldTot(ldY)}</span></div>
+        <div><b>${LD[ldY].dead.filter(d => dcat(d.afdrif) === 'fjall').length}</b><span class="lbl">vantar af fjalli</span></div>
+        <div><b>${pctTxt(ldAvg5)}</b><span class="lbl">meðaltal síðustu 5 ára</span></div>
+      </div>
+      <div class="lbl" style="margin:12px 0 4px">Orsakir, síðustu 5 ár (${ldLast5.length} lömb)</div>
+      <div class="stack">${DCAT.map(([k, , c]) => dc[k] ? `<div style="width:${dc[k] / ldLast5.length * 100}%;background:${c}"></div>` : '').join('')}</div>
+      <div class="legend">${DCAT.map(([k, t, c]) => `<span><i style="background:${c}"></i>${t} ${dc[k] || 0}</span>`).join('')}</div>
+      <div class="lbl" style="margin:12px 0 4px">Eftir árum – ýttu á ár til að sjá ærnar</div>
+      <div class="years">${ldYears.slice(0, 10).map(y => `<button type="button" class="yrow ybtn" data-ldyear="${y}"><span class="yy">${y}</span><div class="mbar dead"><div style="width:${ldPct(y) / ldMax * 100}%"></div></div><span class="yp"><b>${pctTxt(ldPct(y))}</b><span class="lbl"> · ${LD[y].dead.length}/${ldTot(y)}</span></span></button>`).join('')}</div>
+      <p class="lbl" style="margin:8px 0 0">Lömb alls = líflömb fædd á búinu + sláturlömb + dauð lömb. Lömb sem aldrei voru skráð í Fjárvís eru ekki talin.</p>
+    </div>` : '';
+
     // Reitir
     const sc = Object.keys(session.scanned).length;
     const tiles = `<div class="tiles">
@@ -647,7 +678,14 @@
         <div class="counts"><div><div class="big">${live.length}</div><div class="sub2">lifandi gripir</div></div>
           <div class="mini"><div><b>${ewes.length}</b><span class="sub2">ær</span></div><div><b>${rams.length}</b><span class="sub2">hrútar</span></div>${lambsYear ? `<div><b>${lambsYear}</b><span class="sub2">fædd ${now.getFullYear()}</span></div>` : ''}${others ? `<div><b>${others}</b><span class="sub2">annað</span></div>` : ''}</div></div>
       </div>
-      <div class="hgrid">${season}${riða}${tiles}${todo}${compare}${slaughterCard}${ending}${feedHtml}</div>`;
+      <div class="hgrid">${season}${riða}${tiles}${todo}${compare}${slaughterCard}${lambDeathCard}${ending}${feedHtml}</div>`;
+    el.querySelectorAll('[data-ldyear]').forEach(b => b.addEventListener('click', () => {
+      const y = Number(b.dataset.ldyear);
+      const byMother = new Map(); for (const d of LD[y].dead) { const n = numOf(d.modir); if (!n) continue; if (!byMother.has(n)) byMother.set(n, []); byMother.get(n).push(d); }
+      const moms = [...byMother.keys()].map(n => byNum.get(n)).filter(Boolean).sort((p, q) => byMother.get(q.num).length - byMother.get(p.num).length);
+      const grp = l => { const m = {}; for (const d of l) { const t = DCAT.find(c => c[0] === dcat(d.afdrif))[1].toLowerCase(); m[t] = (m[t] || 0) + 1; } return Object.entries(m).map(([t, n]) => `${n} ${t}`).join(' · '); };
+      listDialog(`Lambadauði ${y}: ${LD[y].dead.length} lömb undan ${byMother.size} ám`, moms, m => esc(grp(byMother.get(m.num))));
+    }));
     el.querySelectorAll('[data-slnum]').forEach(tr => tr.addEventListener('click', () => { const a = byNum.get(tr.dataset.slnum); if (a) { showTab('scan'); show(a, { quiet: true }); } }));
     el.querySelectorAll('[data-endyear]').forEach(b => b.addEventListener('click', () => {
       const y = Number(b.dataset.endyear);
