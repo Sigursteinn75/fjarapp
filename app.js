@@ -20,7 +20,7 @@
   // ---------- Hjálparföll ----------
   const $ = s => document.querySelector(s);
   const on = (s, ev, fn) => { const el = document.querySelector(s); if (el) el.addEventListener(ev, fn); else console.warn('Vantar ' + s); };
-  const APP_VERSION = '2026-11-28al';
+  const APP_VERSION = '2026-11-28am';
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const p2 = n => String(n).padStart(2, '0');
   const fmtTime = ts => { const d = new Date(ts); return `${p2(d.getHours())}:${p2(d.getMinutes())}`; };
@@ -1658,6 +1658,32 @@
     show(a, { quiet: true });
   }
 
+  // ---------- Breyta lykilorði (innskráður notandi velur sitt eigið) ----------
+  async function changePassword() {
+    if (!sb || mode !== 'cloud') return;
+    let msg = '';
+    for (;;) {
+      // Bíða þar til fyrri gluggi er lokaður (niðurstaðan kemur við „Vista“, rétt áður en vafrinn lokar honum)
+      for (let i = 0; i < 50 && $('#dlg').open; i++) await new Promise(r => setTimeout(r, 20));
+      const p = dialog('Breyta lykilorði', `
+        ${msg ? `<p class="err">${esc(msg)}</p>` : ''}
+        <label class="fl">Nýtt lykilorð<input name="v" type="password" autocomplete="new-password" minlength="8" required></label>
+        <label class="fl">Endurtaka nýtt lykilorð<input name="pw2" type="password" autocomplete="new-password" minlength="8" required></label>
+        <p class="lbl">Minnst 8 stafir. Lykilorðið gildir í öllum tækjum; þú helst innskráð(ur) í þessu.</p>`);
+      const pw2 = $('#dlgBody [name=pw2]');
+      const v = await p;
+      if (v == null) return;
+      const pw = $('#dlgBody [name=v]').value;   // ekki trim – bil geta verið hluti af lykilorði
+      if (pw.length < 8) { msg = 'Lykilorðið þarf að vera minnst 8 stafir.'; continue; }
+      if (pw !== pw2.value) { msg = 'Lykilorðin eru ekki eins.'; continue; }
+      if (!navigator.onLine) { msg = 'Ekkert netsamband – reyndu aftur þegar síminn er nettengdur.'; continue; }
+      const { error } = await sb.auth.updateUser({ password: pw });
+      if (error) { msg = /same|different/i.test(error.message) ? 'Nýja lykilorðið má ekki vera það sama og það gamla.' : 'Ekki tókst að breyta lykilorði: ' + error.message; continue; }
+      toast('Lykilorði breytt');
+      return;
+    }
+  }
+
   // ---------- Fjárvís: opna grip og afrita breytingu ----------
   // Fjárvís leyfir ekki skráningu úr öðrum forritum, svo appið opnar rétta síðu og afritar gildið til að líma.
   function fjPending(a) {
@@ -1793,7 +1819,7 @@
         resolve(body.querySelector('[name=v]').value.trim());
       };
       $('#dlgForm').onsubmit = e => finish(e.submitter ? e.submitter.value : dlg.returnValue);
-      dlg.onclose = () => finish(dlg.returnValue);
+      dlg.onclose = () => { if (!dlg.open) finish(dlg.returnValue); };   // síðbúið „close“ frá fyrri glugga er hunsað ef glugginn er opinn aftur
       dlg.returnValue = '';
       dlg.showModal();
       const f = body.querySelector('input:not([type=hidden]), textarea'); if (f) f.focus();
@@ -2392,13 +2418,14 @@
   function refreshUi(quiet) {
     const foot = $('#foot');
     const who = mode === 'cloud'
-      ? `<span id="syncStatus" class="sync ok">Samstillt</span> Innskráð(ur): <strong>${esc(userEmail)}</strong> · <button type="button" class="link2" id="btnLogout">Skrá út</button>`
+      ? `<span id="syncStatus" class="sync ok">Samstillt</span> Innskráð(ur): <strong>${esc(userEmail)}</strong> · <button type="button" class="link2" id="btnPw">Breyta lykilorði</button> · <button type="button" class="link2" id="btnLogout">Skrá út</button>`
       : `<span class="sync off">Aðeins í þessu tæki</span> <button type="button" class="secondary" id="btnLogin">Skrá inn í sameiginleg gögn</button>`;
     foot.innerHTML = `${who}<div>${DATA.animals.length ? `Gögn: ${esc(DATA.source)} (${esc(DATA.updated)}) · ${live.length} lifandi gripir` : ''}
       ${(mode === 'cloud' || !window.FJAR_DATA) ? ' · <button type="button" class="link2" id="loadData">Uppfæra gögn úr Fjárvís</button>' : ''}</div>
       <div class="ver">Útgáfa ${APP_VERSION}${document.body.dataset.version !== APP_VERSION ? ' · <strong>síðan er úrelt – endurhlaððu</strong>' : ''}</div>`;
     const bl = $('#btnLogin'); if (bl) bl.addEventListener('click', login);
     const bo = $('#btnLogout'); if (bo) bo.addEventListener('click', logout);
+    const bp = $('#btnPw'); if (bp) bp.addEventListener('click', changePassword);
     const ld = $('#loadData'); if (ld) ld.addEventListener('click', () => fileInput.click());
     if (mode === 'cloud') flush();
 
