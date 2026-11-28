@@ -5,6 +5,9 @@
   --warn: #c98a00; --warn-soft: #fbefd2; --bad: #c0392b; --bad-soft: #f8dcd8;
   --info: #4a6fa5; --info-soft: #e1e9f5; --none: #8b918d; --none-soft: #eceeed;
   --radius: 14px; --shadow: 0 1px 2px rgba(0,0,0,.06), 0 4px 14px rgba(0,0,0,.05);
+  /* Textalitir á mjúku grunnlitunum og á hvítu (birtuskil minnst 4,9 – læsilegt í sól). --accent-ink = texti á hnöppum. */
+  --ok-ink: #1f6b3f; --good-ink: #3f7326; --warn-ink: #7d5600; --bad-ink: #a82e22; --info-ink: #3b5f93; --none-ink: #565d59;
+  --accent-ink: #ffffff; --brown-ink: #8a5a2f;
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
@@ -12,6 +15,8 @@
     --brand: #16291f; --accent: #6fbf8f;
     --ok-soft: #1f3a2a; --good-soft: #263a1f; --warn-soft: #3b3016; --bad-soft: #3d1f1b; --info-soft: #1f2a3b; --none-soft: #262b28;
     --shadow: none;
+    --ok-ink: #7fd3a0; --good-ink: #a5d68c; --warn-ink: #f0c05a; --bad-ink: #f09a8e; --info-ink: #9dbcec; --none-ink: #b4bbb7;
+    --accent-ink: #0d1f15; --brown-ink: #d9a46a;
   }
 }
 :root[data-theme="dark"] {
@@ -19,6 +24,8 @@
   --brand: #16291f; --accent: #6fbf8f;
   --ok-soft: #1f3a2a; --good-soft: #263a1f; --warn-soft: #3b3016; --bad-soft: #3d1f1b; --info-soft: #1f2a3b; --none-soft: #262b28;
   --shadow: none;
+  --ok-ink: #7fd3a0; --good-ink: #a5d68c; --warn-ink: #f0c05a; --bad-ink: #f09a8e; --info-ink: #9dbcec; --none-ink: #b4bbb7;
+  --accent-ink: #0d1f15; --brown-ink: #d9a46a;
 }
 
 * { box-sizing: border-box; }
@@ -570,3 +577,79 @@ details.fates summary { font-size: 13px; color: var(--accent); font-weight: 600;
 #dlgBody > #syncRetry { justify-self: start; }
 button.dangerbtn { color: var(--bad); border-color: var(--bad); }
 .fanginfo .linkbtn { justify-self: start; padding: 6px 0; font-size: 14px; }
+
+/* ---------- Snertifletir: minnst um 40 px (þumall í vettlingi) ---------- */
+.editbtn, .plink { position: relative; }
+.facts dt .editbtn { padding: 1px 9px; font-size: 14px; }
+.facts dt .editbtn::after { content: ''; position: absolute; inset: -3px -10px -17px -10px; }   /* ósýnilegur snertiflötur, nær yfir gildið fyrir neðan */
+.idrow .editbtn { min-width: 44px; min-height: 44px; font-size: 18px; border-radius: 10px; }
+.plink::after { content: ''; position: absolute; inset: -10px -6px -5px -6px; }
+.kchip, .kids button { min-height: 40px; padding: 8px 12px; }
+.list li button { min-height: 40px; padding: 8px 12px; }
+.aifilter button { min-height: 38px; padding: 8px 12px; }
+.rpchips button { padding: 9px 11px; }
+.stepper button, .asetpick { width: 42px; height: 42px; }
+button.link { padding: 10px 0 10px 12px; }
+.foot button.link2 { font-size: 13px; padding: 10px 3px; }
+.foot .secondary { min-height: 40px; }
+.segctl.ramsort > button { min-height: 40px; }
+.ybtn { padding: 9px 0; }
+.cbar { padding: 8px 0; }
+details.fates summary { padding: 10px 0; }
+.fanginfo .linkbtn { padding: 10px 0; }
+.phadd { min-height: 40px; }
+
+/* Letur í innsláttarreitum minnst 16 px – annars þysjar iPhone inn þegar ýtt er í reitinn */
+input:not([type=hidden]), select, textarea { font-size: 16px; }
+.herdfilters select, .herdfilters input { font-size: 16px; padding: 9px 8px; }
+.eidrow input[name=eid] { font-size: 16px; }
+
+/* ---------- Birtuskil: texti á lituðum grunni (ljóst og dökkt þema) ---------- */
+.g-rr .code, .gchip.g-rr { color: var(--ok-ink); }
+.g-r .code, .g-t .code, .gchip.g-r, .gchip.g-t { color: var(--good-ink); }
+.g-other .code, .gchip.g-other { color: var(--info-ink); }
+.g-wild .code, .gchip.g-wild { color: var(--warn-ink); }
+.g-none .code, .gchip.g-none { color: var(--none-ink); }
+.g-bad .code, .gchip.g-bad { color: var(--bad-ink); }
+.cnt.ok, .sync.ok { color: var(--ok-ink); }
+.cnt.warn, .sync.busy { color: var(--warn-ink); }
+.cnt.bad, .sync.warn { color: var(--bad-ink); }
+.cnt.none, .sync.off { color: var(--none-ink); }
+.fanginfo .watch { color: var(--warn-ink); }
+.kinwarn, .err, button.link, .tile .num2.bad, .foot .ver strong, .herdtable .hs.dead, .lambtable td.dead, button.dangerbtn, .cullpick { color: var(--bad-ink); }
+.fetusbar .saved, .fetusinfo .okline, .ramopt .sub b { color: var(--ok-ink); }
+.ramopt .sub.offs, .pcard .pslat, .pslat.inline { color: var(--brown-ink); }
+/* Texti á grænum hnöppum: hvítur í ljósu þema, dökkur í dökku (þar er græni liturinn ljós) */
+button { color: var(--accent-ink); }
+.fangbtn, .fetusbtn, .birthbtn, .cullbtn { color: #fff; }
+.badge, .chips button.on, .segctl > .on, .asetpick.on, .bottomnav .scanbtn.active, .lambdlg .otherdate.on { color: var(--accent-ink); }
+
+/* ---------- Hrútaval: þéttar línur, nánar um hrútinn sem er valinn ---------- */
+.ramlist { max-height: 44vh; max-height: 44dvh; gap: 5px; }
+.ramopt, .ramopt.hasimg { display: grid; gap: 3px; padding: 8px 10px; }
+.ramopt.hasimg > * + * { margin-top: 0; }
+.ramopt .ramkpi { margin: 0; }
+.ramopt .kinwarn { display: block; }
+.ramopt .ramx { display: none; }
+.ramopt.on .ramx { display: flow-root; margin-top: 3px; padding-top: 6px; border-top: 1px solid var(--line); }
+.ramx > .sub { display: block; }
+.ramx > .sub + .sub { margin-top: 2px; }
+.ramopt[hidden], .ramopt.hasimg[hidden] { display: none; }
+.ramopt.pulse { animation: pulse .8s ease-out; }
+.scanmsg { margin: 0; font-size: 13px; color: var(--muted); }
+.scanmsg:empty { display: none; }
+.scanmsg.ok { color: var(--ok-ink); font-weight: 600; }
+.scanmsg.bad { color: var(--bad-ink); font-weight: 600; }
+
+/* ---------- Ársyfirlit (sér skjár) og hlekkir á það af forsíðu ---------- */
+#stats .hcard { scroll-margin-top: calc(var(--topbar-h, 62px) + 10px); }
+.statlinks { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 10px; }
+.statlinks button { display: grid; gap: 1px; text-align: left; padding: 10px 12px; background: var(--bg); color: var(--ink); border: 1px solid var(--line); border-radius: 12px; }
+.statlinks b { font-size: 20px; font-weight: 800; font-variant-numeric: tabular-nums; }
+.statnav { display: flex; gap: 6px; overflow-x: auto; margin-bottom: 10px; padding-bottom: 2px; }
+.statnav button { flex: none; min-height: 40px; padding: 8px 14px; font-size: 14px; background: var(--surface); color: var(--ink); border: 1px solid var(--line); border-radius: 999px; }
+.hcard .hrow > .linkbtn { padding: 10px 0 10px 14px; margin: -10px 0; white-space: nowrap; }
+.ramhead strong { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ramtags { display: inline-flex; align-items: center; gap: 5px; flex: none; }
+.statnav { scrollbar-width: none; }
+.statnav::-webkit-scrollbar { display: none; }
