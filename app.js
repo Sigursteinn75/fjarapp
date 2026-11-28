@@ -20,7 +20,7 @@
   // ---------- Hjálparföll ----------
   const $ = s => document.querySelector(s);
   const on = (s, ev, fn) => { const el = document.querySelector(s); if (el) el.addEventListener(ev, fn); else console.warn('Vantar ' + s); };
-  const APP_VERSION = '2026-11-28aj';
+  const APP_VERSION = '2026-11-28ak';
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const p2 = n => String(n).padStart(2, '0');
   const fmtTime = ts => { const d = new Date(ts); return `${p2(d.getHours())}:${p2(d.getMinutes())}`; };
@@ -1669,13 +1669,29 @@
     if (!a.fid) return;
     const p = fjPending(a);
     const txt = p.length ? (p.find(x => x[0] === 'Nafn') || p[0])[1] : '';
-    // Afritun fyrst (á meðan ýtingin er „virk“), svo nýr flipi
-    const cp = txt && txt !== '(nafnlaus)' && navigator.clipboard ? navigator.clipboard.writeText(txt) : null;
-    const w = window.open(`https://fjarvis.is/theanimal/${encodeURIComponent(a.fid)}`, '_blank');
-    if (w) { try { w.opener = null; } catch { /* */ } }
-    if (cp) { try { await cp; toast(`„${txt}“ afritað – límdu það í Fjárvís`); } catch { toast(`Skráðu í Fjárvís: ${txt}`); } }
-    else if (txt && txt !== '(nafnlaus)') toast(`Skráðu í Fjárvís: ${txt}`);
-    if (!w) toast('Vafrinn lokaði á nýjan flipa – leyfðu sprettiglugga fyrir síðuna');
+    const url = `https://fjarvis.is/theanimal/${encodeURIComponent(a.fid)}`;
+    // Afritun fyrst (á meðan ýtingin er „virk“), svo opnun
+    const cp = txt && txt !== '(nafnlaus)' && navigator.clipboard ? navigator.clipboard.writeText(txt).then(() => true, () => false) : Promise.resolve(false);
+    // iPhone/iPad: opna í Safari (x-safari-https://) svo Forysta haldist óhreyfð í Bluefy – „◀ Bluefy“ efst í horninu fer til baka.
+    // Opnað strax við ýtinguna (iOS krefst þess). Ef iOS styður það ekki og síðan helst sýnileg → venjulegur nýr flipi.
+    const iOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    let w = null;
+    if (iOS) {
+      let left = false; const onHide = () => { if (document.hidden) left = true; };
+      document.addEventListener('visibilitychange', onHide);
+      location.href = 'x-safari-' + url;
+      setTimeout(() => {
+        document.removeEventListener('visibilitychange', onHide);
+        if (!left) { const w2 = window.open(url, '_blank'); if (!w2) location.href = url; }
+      }, 1500);
+    } else {
+      w = window.open(url, '_blank');
+      if (w) { try { w.opener = null; } catch { /* */ } }
+    }
+    const copied = await cp;
+    const msg = copied ? `„${txt}“ afritað – límdu það í Fjárvís. ` : txt && txt !== '(nafnlaus)' ? `Skráðu í Fjárvís: ${txt}. ` : '';
+    if (iOS) toast(msg + 'Fjárvís opnast í Safari – ýttu á „◀ Bluefy“ efst til vinstri til að koma aftur.');
+    else toast(w ? msg + 'Fjárvís opnaðist í nýjum flipa – lokaðu honum til að koma aftur.' : 'Vafrinn lokaði á nýjan flipa – leyfðu sprettiglugga fyrir síðuna');
   }
 
   async function action(act, aopt = {}) {
