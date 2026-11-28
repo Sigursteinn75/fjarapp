@@ -1,0 +1,67 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <!-- Forysta: haus af blesóttri, hyrndri forystukind -->
+  <defs>
+    <radialGradient id="bg" cx="50%" cy="38%" r="70%">
+      <stop offset="0" stop-color="#2f5a42"/>
+      <stop offset="1" stop-color="#1f3a2b"/>
+    </radialGradient>
+    <linearGradient id="horn" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#f3e6c8"/>
+      <stop offset="1" stop-color="#cdb487"/>
+    </linearGradient>
+    <linearGradient id="face" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#7a4f2e"/>
+      <stop offset="1" stop-color="#5a3820"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" fill="url(#bg)"/>
+
+  <!-- Horn (vinstra og hægra, spegluð): dökk útlína + ljóst horn + hryggir -->
+  <g fill="none" stroke-linecap="round" stroke-linejoin="round" id="horns">
+    <g id="hl">
+      <path d="M214 178 C190 128 128 110 98 150 C70 188 92 246 136 252 C170 256 184 224 164 204" stroke="#8f7350" stroke-width="46"/>
+      <path d="M214 178 C190 128 128 110 98 150 C70 188 92 246 136 252 C170 256 184 224 164 204" stroke="url(#horn)" stroke-width="38"/>
+      <path d="M200 160 l-10 14 M178 136 l-6 16 M150 126 l0 17 M122 132 l5 16 M101 152 l13 11 M92 182 l16 4 M98 214 l15 -3 M116 238 l11 -11 M144 246 l2 -15" stroke="#b39a70" stroke-width="3"/>
+    </g>
+    <g transform="translate(512 0) scale(-1 1)">
+      <path d="M214 178 C190 128 128 110 98 150 C70 188 92 246 136 252 C170 256 184 224 164 204" stroke="#8f7350" stroke-width="46"/>
+      <path d="M214 178 C190 128 128 110 98 150 C70 188 92 246 136 252 C170 256 184 224 164 204" stroke="url(#horn)" stroke-width="38"/>
+      <path d="M200 160 l-10 14 M178 136 l-6 16 M150 126 l0 17 M122 132 l5 16 M101 152 l13 11 M92 182 l16 4 M98 214 l15 -3 M116 238 l11 -11 M144 246 l2 -15" stroke="#b39a70" stroke-width="3"/>
+    </g>
+  </g>
+
+  <!-- Eyru -->
+  <ellipse cx="170" cy="268" rx="40" ry="17" transform="rotate(-24 170 268)" fill="#5a3820"/>
+  <ellipse cx="342" cy="268" rx="40" ry="17" transform="rotate(24 342 268)" fill="#5a3820"/>
+  <ellipse cx="172" cy="268" rx="26" ry="8" transform="rotate(-24 172 268)" fill="#c99a86"/>
+  <ellipse cx="340" cy="268" rx="26" ry="8" transform="rotate(24 340 268)" fill="#c99a86"/>
+
+  <!-- Langt, mjótt andlit -->
+  <path d="M194 214 C192 172 320 172 318 214 L302 370 C298 414 278 438 256 438 C234 438 214 414 210 370 Z" fill="url(#face)"/>
+
+  <!-- Ullartoppur á enni -->
+  <g fill="#efe6d2">
+    <circle cx="222" cy="190" r="22"/>
+    <circle cx="256" cy="178" r="25"/>
+    <circle cx="290" cy="190" r="22"/>
+    <circle cx="239" cy="205" r="18"/>
+    <circle cx="273" cy="205" r="18"/>
+  </g>
+
+  <!-- Blesa -->
+  <path d="M246 214 C250 206 262 206 266 214 L274 382 C268 400 244 400 238 382 Z" fill="#f6f1e6"/>
+
+  <!-- Snoppa og nasir (kindarnef) -->
+  <ellipse cx="256" cy="412" rx="27" ry="19" fill="#b9998a"/>
+  <path d="M238 404 q6 -4 12 4" fill="none" stroke="#2e1d12" stroke-width="5" stroke-linecap="round"/>
+  <path d="M274 404 q-6 -4 -12 4" fill="none" stroke="#2e1d12" stroke-width="5" stroke-linecap="round"/>
+  <path d="M256 412 v8 M256 420 q-7 6 -13 4 M256 420 q7 6 13 4" fill="none" stroke="#2e1d12" stroke-width="3" stroke-linecap="round"/>
+
+  <!-- Vökul augu -->
+  <ellipse cx="216" cy="274" rx="12" ry="13" fill="#17110c"/>
+  <ellipse cx="296" cy="274" rx="12" ry="13" fill="#17110c"/>
+  <circle cx="220" cy="269" r="4" fill="#fff"/>
+  <circle cx="300" cy="269" r="4" fill="#fff"/>
+  <path d="M202 258 q14 -8 28 -1" fill="none" stroke="#3e2615" stroke-width="3" stroke-linecap="round"/>
+  <path d="M310 258 q-14 -8 -28 -1" fill="none" stroke="#3e2615" stroke-width="3" stroke-linecap="round"/>
+</svg>
