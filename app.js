@@ -20,7 +20,7 @@
   // ---------- Hjálparföll ----------
   const $ = s => document.querySelector(s);
   const on = (s, ev, fn) => { const el = document.querySelector(s); if (el) el.addEventListener(ev, fn); else console.warn('Vantar ' + s); };
-  const APP_VERSION = '2026-11-28ai';
+  const APP_VERSION = '2026-11-28aj';
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const p2 = n => String(n).padStart(2, '0');
   const fmtTime = ts => { const d = new Date(ts); return `${p2(d.getHours())}:${p2(d.getMinutes())}`; };
@@ -1349,6 +1349,11 @@
         <div class="sub">Úr Fjárvís${BL.updated ? ' ' + esc(fmtIsDate(BL.updated.slice(0, 10))) : ''}. 100 = meðaltal stofnsins, hærra er betra.</div></div>`;
     })() : '';
     const canTrait = /^\d\d-\d\d\d$/.test(a.num) && !a.isLamb && a.status !== OTHER_FARM && a.status !== 'Sæðingarhrútur';
+    // Fjárvís: breytingar gerðar í appinu sem á eftir að skrá þar (nafn borið saman við nafnið í Fjárvís-gögnunum)
+    const fjPend = fjPending(a);
+    const fjInfo = a.fid && fjPend.length ? `<div class="notice fjpend"><div>Breytt í appinu – skráðu líka í Fjárvís:</div>
+        <div class="fjvals">${fjPend.map(([k, v]) => `<span><small>${esc(k)}</small> <b>${esc(v)}</b></span>`).join('')}</div>
+        <button type="button" data-act="fjopen" class="fjbtn">${fjPend.length === 1 ? `Afrita ${esc(fjPend[0][0].toLowerCase())} og opna í Fjárvís` : 'Opna í Fjárvís'} ↗</button></div>` : '';
     const lcull = a.status === 'Lifandi' ? lastCull(a.num) : null;
     const cullInfo = lcull ? `<div class="notice warn"><strong>Merkt til förgunar:</strong> ${esc(cullReason(lcull.value))}${cullNote(lcull.value) ? ' – ' + esc(cullNote(lcull.value)) : ''} <span class="sub">(${esc(fmtDate(lcull.ts))})</span></div>` : '';
     const lmDays = lm ? daysSince(lm.date) : 0;
@@ -1382,6 +1387,7 @@
         <div><dt>Horn${canTrait ? ' <button type="button" class="editbtn" data-act="traits" aria-label="Breyta lit og hornum">✎</button>' : ''}</dt><dd>${esc(a.horns || '–')}</dd></div>
         ${a.farm && a.status !== OTHER_FARM ? `<div><dt>Bú</dt><dd>${esc(a.farm)}</dd></div>` : ''}
       </dl>
+      ${fjInfo}
       ${blupInfo}
       ${(canTrait || a.status === 'Sæðingarhrútur') && mode === 'cloud' ? '<div class="photos"></div>' : ''}
       ${fangInfo}
@@ -1399,6 +1405,7 @@
         ${a.status === 'Lifandi' ? `<button type="button" data-act="cull" class="cullbtn">${lcull ? 'Breyta förgun' : 'Förgun'}</button>` : ''}
         <button type="button" data-act="tree" class="secondary${a.status === 'Lifandi' ? '' : ' wide'}">Ættartré</button>
         <button type="button" data-act="alert" class="secondary wide">${al.length ? 'Breyta viðvörunum' : 'Bæta við viðvörun'}</button>
+        ${a.fid ? '<button type="button" data-act="fjopen" class="secondary wide fjbtn">Opna í Fjárvís ↗</button>' : ''}
       </div>
       ${mine.length ? `<div class="recent"><h4>Síðustu atburðir</h4><ul class="list">${mine.map(e => `<li><span>${esc(typeLabel(e.type))}: <strong>${esc(e.value)}</strong></span><span class="sub">${fmtDT(e.ts)}${e.by && e.by !== userEmail ? ' · ' + esc(e.by.split('@')[0]) : ''}</span></li>`).join('')}</ul></div>` : ''}`;
     card.querySelectorAll('[data-act]').forEach(b => b.addEventListener('click', () => action(b.dataset.act)));
@@ -1643,8 +1650,37 @@
     show(a, { quiet: true });
   }
 
+  // ---------- Fjárvís: opna grip og afrita breytingu ----------
+  // Fjárvís leyfir ekki skráningu úr öðrum forritum, svo appið opnar rétta síðu og afritar gildið til að líma.
+  function fjPending(a) {
+    if (!a || !a.fid) return [];
+    const ed = a.edited || [], out = [];
+    const fjName = ((BL.byId.get(Number(a.fid)) || {}).gripur || '').split(' ').slice(1).join(' ');
+    if (ed.includes('nafn') && (a.name || '') !== fjName) out.push(['Nafn', a.name || '(nafnlaus)']);
+    if (ed.includes('litur') && a.color) out.push(['Litur', a.color]);
+    if (ed.includes('horn') && a.horns) out.push(['Horn', a.horns]);
+    return out;
+  }
+  function toast(msg) {
+    let t = $('#toast'); if (!t) { t = document.createElement('div'); t.id = 'toast'; t.className = 'toast'; document.body.appendChild(t); }
+    t.textContent = msg; t.classList.add('show'); clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove('show'), 3500);
+  }
+  async function openInFjarvis(a) {
+    if (!a.fid) return;
+    const p = fjPending(a);
+    const txt = p.length ? (p.find(x => x[0] === 'Nafn') || p[0])[1] : '';
+    // Afritun fyrst (á meðan ýtingin er „virk“), svo nýr flipi
+    const cp = txt && txt !== '(nafnlaus)' && navigator.clipboard ? navigator.clipboard.writeText(txt) : null;
+    const w = window.open(`https://fjarvis.is/theanimal/${encodeURIComponent(a.fid)}`, '_blank');
+    if (w) { try { w.opener = null; } catch { /* */ } }
+    if (cp) { try { await cp; toast(`„${txt}“ afritað – límdu það í Fjárvís`); } catch { toast(`Skráðu í Fjárvís: ${txt}`); } }
+    else if (txt && txt !== '(nafnlaus)') toast(`Skráðu í Fjárvís: ${txt}`);
+    if (!w) toast('Vafrinn lokaði á nýjan flipa – leyfðu sprettiglugga fyrir síðuna');
+  }
+
   async function action(act, aopt = {}) {
     const a = current; if (!a) return;
+    if (act === 'fjopen') return openInFjarvis(a);
     if (act === 'name') return editName(a);
     if (act === 'alert') return editAlerts(a);
     if (act === 'tree') return openPedigree(a);

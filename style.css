@@ -546,3 +546,11 @@ details.fates summary { font-size: 13px; color: var(--accent); font-weight: 600;
 .cullpick { color: var(--bad); border-color: var(--bad); }
 .cullpick.on { background: var(--bad); color: #fff; }
 .asetsum .cullsort { margin: 4px 0 0; }.asetsort[hidden] { display: none; }
+
+/* Fjárvís: óskráðar breytingar, opna í Fjárvís, tilkynning */
+.fjpend { display: grid; gap: 6px; }
+.fjvals { display: flex; flex-wrap: wrap; gap: 6px 14px; }
+.fjvals small { color: var(--muted); }
+.fjpend .fjbtn { justify-self: start; min-height: 36px; padding: 6px 12px; font-size: 14px; }
+.toast { position: fixed; left: 50%; bottom: 96px; transform: translate(-50%, 20px); max-width: 90vw; background: #1f3a2b; color: #fff; padding: 10px 16px; border-radius: 10px; box-shadow: 0 6px 20px #0004; font-size: 14px; opacity: 0; pointer-events: none; transition: opacity .2s, transform .2s; z-index: 2000; }
+.toast.show { opacity: 1; transform: translate(-50%, 0); }
