@@ -34,7 +34,8 @@ input, select, textarea { font: inherit; color: var(--ink); background: var(--su
 
 .topbar { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; justify-content: space-between;
   gap: 12px; padding: calc(10px + env(safe-area-inset-top)) 16px 10px; background: var(--brand); color: var(--brand-ink); }
-.brand { font-weight: 700; font-size: 18px; letter-spacing: .2px; }
+.brand { font-weight: 700; font-size: 18px; letter-spacing: .2px; display: flex; align-items: center; gap: 10px; }
+.brand img { width: 34px; height: 34px; border-radius: 9px; object-fit: cover; box-shadow: 0 0 0 2px rgba(255,255,255,.18); }
 .bt { display: inline-flex; align-items: center; gap: 8px; background: rgba(255,255,255,.12); color: #fff; }
 .dot { width: 10px; height: 10px; border-radius: 50%; background: #a9b3ad; }
 .dot.on { background: #5be08f; box-shadow: 0 0 0 3px rgba(91,224,143,.25); }
