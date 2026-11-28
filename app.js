@@ -20,7 +20,7 @@
   // ---------- Hjálparföll ----------
   const $ = s => document.querySelector(s);
   const on = (s, ev, fn) => { const el = document.querySelector(s); if (el) el.addEventListener(ev, fn); else console.warn('Vantar ' + s); };
-  const APP_VERSION = '2026-11-28an';
+  const APP_VERSION = '2026-11-28ao';
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const p2 = n => String(n).padStart(2, '0');
   const fmtTime = ts => { const d = new Date(ts); return `${p2(d.getHours())}:${p2(d.getMinutes())}`; };
@@ -354,91 +354,105 @@
     bu: a.farm || null, fjarvis_id: a.fid ? Number(a.fid) : null, afdrif: a.afdrif || null, danardagur: a.died || null,
     heimild: a.source || null, uppfaert: new Date().toISOString() });
 
-  async function loadCloud() {
-    const q = async b => { const r = await b; if (r.error) throw r.error; return r.data; };
-    // Supabase skilar mest 1000 röðum í einu – sækja í síðum svo ekkert vanti (gripir eru nú þúsundir með dauðum).
-    const all = async mk => { const out = []; for (let i = 0; ; i += 1000) { const d = await q(mk().range(i, i + 999)); out.push(...d); if (d.length < 1000) return out; } };
-    // Sæðingarhrútar: sér tafla. Ef hún er ekki til enn (SQL ekki keyrt) heldur appið áfram án þeirra.
-    const sr = await sb.from('saedingarhrutar').select('*').eq('virkur', true).order('num');
-    aiRams = sr.error ? [] : sr.data.map(r => ({ num: r.num, name: r.nafn, group: r.hornalag || '', region: r.stod || '', geno: r.arfgerd || '', prp: r.prp || '', isNew: !!r.nyr }));
-    if (sr.error) console.warn('saedingarhrutar:', sr.error.message);
-    // Sláturgögn: sér tafla; ef hún er ekki til heldur appið áfram án þeirra.
-    try {
-      slaughter = (await all(() => sb.from('slatrun').select('id,ar,tegund,gripur,kyn,fadir,modir,dagsetning,fallthungi,vodvi_nr,fita_nr').order('id')))
-        .map(r => ({ ar: r.ar, tegund: r.tegund, gripur: r.gripur || '', kyn: r.kyn, fadir: r.fadir || '', modir: r.modir || '', date: r.dagsetning || '',
-          kg: r.fallthungi == null ? null : Number(r.fallthungi), gerd: r.vodvi_nr == null ? null : Number(r.vodvi_nr), fita: r.fita_nr == null ? null : Number(r.fita_nr) }));
-    } catch (e) { console.warn('slatrun:', e.message); slaughter = []; }
-    try {
-      lambDeaths = (await all(() => sb.from('lamba_afdrif').select('id,ar,gripur,fadir,modir,dagsetning,afdrif').order('id')))
-        .map(r => ({ ar: r.ar, gripur: r.gripur || '', fadir: r.fadir || '', modir: r.modir || '', date: r.dagsetning || '', afdrif: r.afdrif || '' }));
-    } catch (e) { console.warn('lamba_afdrif:', e.message); lambDeaths = []; }
-    BL.byId.clear(); BL.farm.clear(); BL.rams.clear(); BL.updated = '';
-    try {
-      const kb = await all(() => sb.from('kynbotamat').select('id,num,gripur,kyn,stada,heild,skrokk,gerd,omvodvi,fita,omfita,frjosemi,mjolk,fallth_b,fallth_m,riduonaemi,fadir,modir,stadsetning,hrutur_tegund,uppruni,uppfaert')
-        .neq('num', '').order('id'));
-      for (const r of kb) {
-        for (const k of ['heild', 'skrokk']) if (r[k] != null) r[k] = Number(r[k]);
-        BL.byId.set(Number(r.id), r);
-        if (r.uppruni === 'bu') BL.farm.set(r.num, r);
-        else { if (!BL.rams.has(r.num)) BL.rams.set(r.num, []); BL.rams.get(r.num).push(r); }
-        if (r.uppfaert > BL.updated) BL.updated = r.uppfaert;
+  // ---------- Gögn úr grunninum ----------
+  // Tvenns konar gögn:
+  //  • Lifandi gögn (gripir og skráningar): sótt samhliða við ræsingu; eftir það er aðeins sú tafla sótt sem breyttist (rauntími).
+  //  • Fjárvís-gögn (kynbótamat, slátrun, dómar …): breytast bara þegar lesið er inn úr Fjárvís. Þau eru geymd í tækinu (IndexedDB),
+  //    birtast strax við ræsingu (líka án nets) og eru aðeins sótt aftur ef taflan hefur breyst eða afritið er orðið sólarhringsgamalt.
+  const q = async b => { const r = await b; if (r.error) throw r.error; return r.data; };
+  // Supabase skilar mest 1000 röðum í einu – sækja í síðum svo ekkert vanti.
+  const all = async mk => { const out = []; for (let i = 0; ; i += 1000) { const d = await q(mk().range(i, i + 999)); out.push(...d); if (d.length < 1000) return out; } };
+
+  // Lítil lyklageymsla í IndexedDB (rúmar megabæt, ólíkt localStorage). Ef hún er ekki í boði virkar appið áfram án hennar.
+  const idb = (() => {
+    let dbp = null;
+    const open = () => dbp || (dbp = new Promise((res, rej) => {
+      const r = indexedDB.open('fjarapp', 1);
+      r.onupgradeneeded = () => r.result.createObjectStore('kv');
+      r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); r.onblocked = () => rej(new Error('idb blocked'));
+    }));
+    const tx = (rw, fn) => open().then(db => new Promise((res, rej) => {
+      const t = db.transaction('kv', rw ? 'readwrite' : 'readonly'); const rq = fn(t.objectStore('kv'));
+      t.oncomplete = () => res(rq.result); t.onerror = t.onabort = () => rej(t.error);
+    }));
+    return { get: k => tx(false, s => s.get(k)).catch(() => undefined), set: (k, v) => tx(true, s => s.put(v, k)).then(() => true, () => false), del: k => tx(true, s => s.delete(k)).catch(() => {}) };
+  })();
+
+  // --- Lifandi gögn: einn sækir á hverja töflu ---
+  const LIVE = {
+    gripir: async () => {
+      const gr = await all(() => sb.from('gripir').select('*').order('num'));
+      DATA = { animals: gr.map(fromRow).filter(a => a.status !== 'Sæðingarhrútur'), source: gr[0]?.heimild || 'Sameiginlegur gagnagrunnur',
+        updated: gr.reduce((m, r) => r.uppfaert > m ? r.uppfaert : m, '').slice(0, 16).replace('T', ' ') };
+    },
+    vidvaranir: async () => {
+      const vi = await all(() => sb.from('vidvaranir').select('num,texti').eq('eytt', false).order('id'));
+      alerts = {}; for (const r of vi) (alerts[r.num] = alerts[r.num] || []).push(r.texti);
+    },
+    atburdir: async () => {
+      const at = await all(() => sb.from('atburdir').select('*').eq('eytt', false).order('skrad_tima').order('id'));
+      events = at.map(r => ({ id: r.client_id || r.id, ts: Date.parse(r.skrad_tima), num: r.num, eid: r.eid, type: r.tegund, value: r.gildi, by: r.skrad_af }));
+    },
+    burdur: async () => {
+      const bu = await all(() => sb.from('burdur').select('*, lomb(*)').eq('eytt', false).order('faedingardagur').order('id'));
+      births = bu.map(r => ({ id: r.client_id || r.id, ts: Date.parse(r.skrad_tima), damNum: r.modir, dam: r.modir, sire: r.fadir || '',
+        date: r.faedingardagur, note: r.athugasemd || '', by: r.skrad_af,
+        lambs: (r.lomb || []).sort((x, y) => x.nr - y.nr).map(l => ({ sex: l.kyn, num: l.lambanumer || '', eid: l.eid || '', note: l.athugasemd || '' })) }));
+    },
+    fang: async () => {
+      const fa = await all(() => sb.from('fang').select('*').eq('eytt', false).order('dagsetning').order('id'));
+      matings = fa.map(r => ({ id: r.client_id || r.id, ts: Date.parse(r.skrad_tima), ewe: r.aer, ram: r.hrutur || '', date: r.dagsetning,
+        method: r.adferd || '', note: r.athugasemd || '', by: r.skrad_af }));
+    },
+    talning: async () => {
+      const ta = await q(sb.from('talningar').select('*').eq('lokid', false).order('hafin', { ascending: false }).limit(1));
+      if (ta.length) {
+        const sc = await all(() => sb.from('talning_skannar').select('num,skannad').eq('talning_id', ta[0].id).order('num'));
+        session = { id: ta[0].id, name: ta[0].heiti, started: Date.parse(ta[0].hafin), cloud: true, scanned: Object.fromEntries(sc.map(s => [s.num, Date.parse(s.skannad)])) };
+      } else if (!(session && session.cloud && outbox.some(o => o.k === 'session.new' && o.p.id === session.id))) {
+        // Engin opin talning í grunninum (og engin á leiðinni): stofna nýja sameiginlega talningu.
+        session = { ...newSessionObj(), cloud: true };
+        enqueue({ k: 'session.new', p: { id: session.id, heiti: session.name, hafin: new Date(session.started).toISOString() } });
       }
-    } catch (e) { console.warn('kynbotamat:', e.message); }
-    try {
+    },
+    // Töflurnar hér fyrir neðan mega vanta (SQL ekki keyrt enn) – appið heldur þá áfram án þeirra.
+    saedingarhrutar: async () => {
+      const sr = await sb.from('saedingarhrutar').select('*').eq('virkur', true).order('num');
+      if (sr.error) { console.warn('saedingarhrutar:', sr.error.message); if (errKind(sr.error) !== 'data') throw sr.error; aiRams = []; return; }
+      aiRams = sr.data.map(r => ({ num: r.num, name: r.nafn, group: r.hornalag || '', region: r.stod || '', geno: r.arfgerd || '', prp: r.prp || '', isNew: !!r.nyr }));
+    },
+    myndir: async () => {
+      try {
+        const ph = await all(() => sb.from('myndir').select('id,num,slod,tekin,skrad_af').eq('eytt', false).order('tekin', { ascending: false }).order('id'));
+        const m = new Map();
+        for (const r of ph) { if (!m.has(r.num)) m.set(r.num, []); m.get(r.num).push({ id: r.id, slod: r.slod, tekin: r.tekin, by: r.skrad_af }); }
+        photos = m; photosOk = true;
+      } catch (e) { console.warn('myndir:', e.message); if (errKind(e) !== 'data') throw e; photosOk = false; }
+    },
+    vallistar: async () => {
+      const vl = await sb.from('vallistar').select('flokkur,kyn,kodi,heiti,gildi,auka,rodun').eq('virkur', true);
+      if (vl.error) { console.warn('vallistar:', vl.error.message); if (errKind(vl.error) !== 'data') throw vl.error; return; }
+      if (vl.data.length) { applyVallistar(vl.data); store.set('vallistar', vl.data); }
+    },
+    litir: async () => {
       const [li, ho] = await Promise.all([sb.from('litir').select('heiti,kodi,rodun').eq('virkur', true), sb.from('hornalag').select('heiti,kodi,rodun').eq('virkur', true)]);
+      for (const r of [li, ho]) if (r.error && errKind(r.error) !== 'data') throw r.error;
       const srt = l => l.sort((x, y) => (x.rodun ?? x.kodi ?? 999) - (y.rodun ?? y.kodi ?? 999) || x.heiti.localeCompare(y.heiti));
       colorList = li.error ? [] : srt(li.data); hornList = ho.error ? [] : srt(ho.data);
-    } catch (e) { colorList = []; hornList = []; }
-    try {
-      const vl = await sb.from('vallistar').select('flokkur,kyn,kodi,heiti,gildi,auka,rodun').eq('virkur', true);
-      if (!vl.error && vl.data.length) { applyVallistar(vl.data); store.set('vallistar', vl.data); }
-    } catch (e) { console.warn('vallistar:', e.message); }
-    try {
-      const ph = await all(() => sb.from('myndir').select('id,num,slod,tekin,skrad_af').eq('eytt', false).order('tekin', { ascending: false }).order('id'));
-      photos = new Map();
-      for (const r of ph) { if (!photos.has(r.num)) photos.set(r.num, []); photos.get(r.num).push({ id: r.id, slod: r.slod, tekin: r.tekin, by: r.skrad_af }); }
-      photosOk = true;
-    } catch (e) { photosOk = false; console.warn('myndir:', e.message); }
-    try {
-      domar = (await all(() => sb.from('domar').select('id,ar,gripur,kyn,stada,fadir,modir,lifthungi,omvodvi,omfita,logun,laeri,heildarstig,flag1,flag2').order('id')))
-        .map(r => { for (const k of ['lifthungi', 'omvodvi', 'omfita', 'logun', 'laeri', 'heildarstig']) if (r[k] != null) r[k] = Number(r[k]); return r; });
-    } catch (e) { domar = []; console.warn('domar:', e.message); }
-    try {
-      burdirFj = await all(() => sb.from('burdir_fjarvis').select('id,aer,ar,burdur,afdrif_fangs').order('id'));
-    } catch (e) { burdirFj = []; console.warn('burdir_fjarvis:', e.message); }
-    ARF.byId.clear(); ARF.byNum.clear();
-    try {
-      for (const r of await all(() => sb.from('arfgerdir').select('id,num,flag1,flag2').order('id'))) {
-        ARF.byId.set(Number(r.id), r); if (r.num) ARF.byNum.set(r.num, r);
-      }
-    } catch (e) { console.warn('arfgerdir:', e.message); }
-    const [gr, vi, at, bu, ta, fa] = await Promise.all([
-      all(() => sb.from('gripir').select('*').order('num')),
-      q(sb.from('vidvaranir').select('num,texti').eq('eytt', false)),
-      all(() => sb.from('atburdir').select('*').eq('eytt', false).order('skrad_tima').order('id')),
-      q(sb.from('burdur').select('*, lomb(*)').eq('eytt', false).order('faedingardagur')),
-      q(sb.from('talningar').select('*').eq('lokid', false).order('hafin', { ascending: false }).limit(1)),
-      q(sb.from('fang').select('*').eq('eytt', false).order('dagsetning')),
-    ]);
-    matings = fa.map(r => ({ id: r.client_id || r.id, ts: Date.parse(r.skrad_tima), ewe: r.aer, ram: r.hrutur || '', date: r.dagsetning,
-      method: r.adferd || '', note: r.athugasemd || '', by: r.skrad_af }));
-    DATA = { animals: gr.map(fromRow).filter(a => a.status !== 'Sæðingarhrútur'), source: gr[0]?.heimild || 'Sameiginlegur gagnagrunnur', updated: gr.reduce((m, r) => r.uppfaert > m ? r.uppfaert : m, '').slice(0, 16).replace('T', ' ') };
+    },
+  };
+  const LIVE_ALL = Object.keys(LIVE);
+  // Tafla sem breyttist (rauntími) → hvaða sækir þarf að keyra
+  const RT = { gripir: 'gripir', vidvaranir: 'vidvaranir', atburdir: 'atburdir', burdur: 'burdur', lomb: 'burdur', fang: 'fang', talning_skannar: 'talning', talningar: 'talning',
+    saedingarhrutar: 'saedingarhrutar', myndir: 'myndir', vallistar: 'vallistar', litir: 'litir', hornalag: 'litir' };
+  let liveLoadedAt = 0;
+  async function loadLive(keys = LIVE_ALL) {
+    await Promise.all(keys.map(k => LIVE[k]()));
     const tmp = new Map(DATA.animals.map(a => [a.num, a]));
-    alerts = {}; for (const r of vi) (alerts[r.num] = alerts[r.num] || []).push(r.texti);
-    events = at.map(r => ({ id: r.client_id || r.id, ts: Date.parse(r.skrad_tima), num: r.num, eid: r.eid, type: r.tegund, value: r.gildi, by: r.skrad_af }));
-    births = bu.map(r => ({ id: r.client_id || r.id, ts: Date.parse(r.skrad_tima), damNum: r.modir, dam: label(tmp.get(r.modir)) || r.modir, sire: r.fadir || '',
-      date: r.faedingardagur, note: r.athugasemd || '', by: r.skrad_af,
-      lambs: (r.lomb || []).sort((x, y) => x.nr - y.nr).map(l => ({ sex: l.kyn, num: l.lambanumer || '', eid: l.eid || '', note: l.athugasemd || '' })) }));
-    if (ta.length) {
-      const sc = await q(sb.from('talning_skannar').select('num,skannad').eq('talning_id', ta[0].id));
-      session = { id: ta[0].id, name: ta[0].heiti, started: Date.parse(ta[0].hafin), cloud: true, scanned: Object.fromEntries(sc.map(s => [s.num, Date.parse(s.skannad)])) };
-    } else if (!(session && session.cloud && outbox.some(o => o.k === 'session.new' && o.p.id === session.id))) {
-      // Engin opin talning í grunninum (og engin á leiðinni): stofna nýja sameiginlega talningu.
-      session = { ...newSessionObj(), cloud: true };
-      enqueue({ k: 'session.new', p: { id: session.id, heiti: session.name, hafin: new Date(session.started).toISOString() } });
-    }
+    for (const b of births) if (b.damNum) b.dam = label(tmp.get(b.damNum)) || b.damNum;
     applyOutbox(n => label(tmp.get(n)) || n);
     rebuildIndex();
+    if (keys.length === LIVE_ALL.length) liveLoadedAt = Date.now();
     store.set('cloudcache', { DATA, alerts, events, births, session, matings, aiRams });
   }
   // Það sem bíður enn sendingar á ekki að hverfa af skjánum þegar gögn eru sótt (og það sem var eytt á ekki að birtast aftur).
@@ -459,48 +473,160 @@
     }
   }
 
-  const reloadCloud = debounce(async () => {
-    if (mode !== 'cloud') return;
-    try { await loadCloud(); loadErr = ''; refreshUi(true); } catch (err) { console.warn(err); loadErr = 'Næ ekki í gagnagrunn – sýni síðustu gögn'; syncStatus(); }
-  }, 700);
+  // --- Fjárvís-gögn: sótt sjaldan, geymd í tækinu ---
+  const STATIC = {
+    slatrun: () => all(() => sb.from('slatrun').select('id,ar,tegund,gripur,kyn,fadir,modir,dagsetning,fallthungi,vodvi_nr,fita_nr').order('id')),
+    lamba_afdrif: () => all(() => sb.from('lamba_afdrif').select('id,ar,gripur,fadir,modir,dagsetning,afdrif').order('id')),
+    kynbotamat: () => all(() => sb.from('kynbotamat').select('id,num,gripur,kyn,stada,heild,skrokk,gerd,omvodvi,fita,omfita,frjosemi,mjolk,fallth_b,fallth_m,riduonaemi,fadir,modir,stadsetning,hrutur_tegund,uppruni,uppfaert')
+      .neq('num', '').order('id')),
+    domar: () => all(() => sb.from('domar').select('id,ar,gripur,kyn,stada,fadir,modir,lifthungi,omvodvi,omfita,logun,laeri,heildarstig,flag1,flag2').order('id')),
+    burdir_fjarvis: () => all(() => sb.from('burdir_fjarvis').select('id,aer,ar,burdur,afdrif_fangs').order('id')),
+    arfgerdir: () => all(() => sb.from('arfgerdir').select('id,num,flag1,flag2').order('id')),
+  };
+  const STATIC_MAX_AGE = 24 * 3600e3;
+  let staticRaw = {}, staticMeta = { fp: {}, at: {} }, staticCheckedAt = 0;
+  // Hráar raðir úr grunninum → gagnagrindur appsins. Aðeins töflur sem eru í „raw“ eru uppfærðar.
+  function applyStatic(raw) {
+    if (raw.slatrun) slaughter = raw.slatrun.map(r => ({ ar: r.ar, tegund: r.tegund, gripur: r.gripur || '', kyn: r.kyn, fadir: r.fadir || '', modir: r.modir || '', date: r.dagsetning || '',
+      kg: r.fallthungi == null ? null : Number(r.fallthungi), gerd: r.vodvi_nr == null ? null : Number(r.vodvi_nr), fita: r.fita_nr == null ? null : Number(r.fita_nr) }));
+    if (raw.lamba_afdrif) lambDeaths = raw.lamba_afdrif.map(r => ({ ar: r.ar, gripur: r.gripur || '', fadir: r.fadir || '', modir: r.modir || '', date: r.dagsetning || '', afdrif: r.afdrif || '' }));
+    if (raw.kynbotamat) {
+      BL.byId.clear(); BL.farm.clear(); BL.rams.clear(); BL.updated = '';
+      for (const r of raw.kynbotamat) {
+        for (const k of ['heild', 'skrokk']) if (r[k] != null) r[k] = Number(r[k]);
+        BL.byId.set(Number(r.id), r);
+        if (r.uppruni === 'bu') BL.farm.set(r.num, r);
+        else { if (!BL.rams.has(r.num)) BL.rams.set(r.num, []); BL.rams.get(r.num).push(r); }
+        if (r.uppfaert > BL.updated) BL.updated = r.uppfaert;
+      }
+    }
+    if (raw.domar) domar = raw.domar.map(r => { for (const k of ['lifthungi', 'omvodvi', 'omfita', 'logun', 'laeri', 'heildarstig']) if (r[k] != null) r[k] = Number(r[k]); return r; });
+    if (raw.burdir_fjarvis) burdirFj = raw.burdir_fjarvis;
+    if (raw.arfgerdir) { ARF.byId.clear(); ARF.byNum.clear(); for (const r of raw.arfgerdir) { ARF.byId.set(Number(r.id), r); if (r.num) ARF.byNum.set(r.num, r); } }
+  }
+  async function loadStaticCache() {
+    const c = await idb.get('static');
+    if (!c || c.v !== 1 || !c.raw) return false;
+    staticRaw = c.raw; staticMeta = c.meta || { fp: {}, at: {} };
+    applyStatic(staticRaw); return true;
+  }
+  // „Fingrafar“ töflu = fjöldi raða + nýjasti tímastimpill. Ein lítil beiðni í stað þess að sækja töfluna alla.
+  const fingerprint = async t => { const r = await sb.from(t).select('uppfaert', { count: 'exact' }).order('uppfaert', { ascending: false }).limit(1);
+    if (r.error) throw r.error; return `${r.count}|${(r.data[0] || {}).uppfaert || ''}`; };
+  // Skilar true ef eitthvað var sótt. force = sækja allt aftur óháð fingrafari („Sækja Fjárvís-gögn aftur“).
+  async function refreshStatic(force) {
+    staticCheckedAt = Date.now();
+    let changed = false;
+    await Promise.all(Object.keys(STATIC).map(async t => {
+      try {
+        const fp = await fingerprint(t);
+        if (!force && staticRaw[t] && staticMeta.fp[t] === fp && Date.now() - (staticMeta.at[t] || 0) < STATIC_MAX_AGE) return;
+        staticRaw[t] = await STATIC[t](); staticMeta.fp[t] = fp; staticMeta.at[t] = Date.now(); changed = true;
+      } catch (e) { console.warn(t + ':', (e && e.message) || e); }   // tafla ekki til eða næst ekki: fyrri gögn (ef einhver) gilda áfram
+    }));
+    if (changed) { applyStatic(staticRaw); idb.set('static', { v: 1, raw: staticRaw, meta: staticMeta }); }
+    return changed;
+  }
+  function clearStatic() {
+    staticRaw = {}; staticMeta = { fp: {}, at: {} }; staticCheckedAt = 0;
+    applyStatic({ slatrun: [], lamba_afdrif: [], kynbotamat: [], domar: [], burdir_fjarvis: [], arfgerdir: [] });
+    idb.del('static');
+  }
 
-  let channel = null;
+  // --- Samstilling: allt sótt (ræsing, samband kemst á, síminn vaknar) ---
+  let loadTimer = null, loadDelay = 0;
+  async function syncAll() {
+    clearTimeout(loadTimer); loadTimer = null;
+    if (mode !== 'cloud') return false;
+    try { await loadLive(); loadErr = ''; loadDelay = 0; } catch (err) {
+      // Gögn náðust ekki (t.d. netlaust): unnið áfram með síðustu gögn og reynt aftur með vaxandi bið (15 s … 2 mín).
+      console.warn('Sæki gögn', err);
+      const auth = errKind(err) === 'auth';
+      loadErr = auth ? 'Innskráning óvirk – sýni síðustu gögn' : 'Næ ekki í gagnagrunn – sýni síðustu gögn';
+      if (auth && navigator.onLine) Promise.resolve(sb.auth.refreshSession()).catch(() => {});
+      loadDelay = Math.min(120000, loadDelay ? loadDelay * 2 : 15000);
+      loadTimer = setTimeout(syncAll, loadDelay);
+      refreshUi(true); return false;
+    }
+    refreshUi(true);
+    // Fjárvís-gögnin: fingrafar athugað í mesta lagi á 10 mínútna fresti (sex litlar beiðnir), töflur aðeins sóttar ef þær breyttust
+    if (!staticCheckedAt || Date.now() - staticCheckedAt > 10 * 60e3) { try { if (await refreshStatic(false)) refreshUi(true); } catch (err) { console.warn(err); } }
+    return true;
+  }
+  // Rauntími: aðeins það sem breyttist er sótt aftur (t.d. ein lítil beiðni fyrir skönnun í talningu). '*' = allt.
+  const rtPending = new Set();
+  const rtRun = debounce(async () => {
+    if (mode !== 'cloud' || !rtPending.size) return;
+    if (rtPending.has('*')) { rtPending.clear(); return syncAll(); }
+    const keys = [...rtPending]; rtPending.clear();
+    try { await loadLive(keys); loadErr = ''; refreshUi(true); } catch (err) { console.warn(err); loadErr = 'Næ ekki í gagnagrunn – sýni síðustu gögn'; syncStatus(); }
+  }, 500);
+  function rtChanged(table) { const k = RT[table]; if (k) { rtPending.add(k); rtRun(); } }
+  function reloadCloud() { rtPending.add('*'); rtRun(); }
+  // Síminn vaknar eða appið kemur aftur á skjáinn: senda það sem bíður og sækja það sem aðrir skráðu á meðan.
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden || mode !== 'cloud') return;
+    flush();
+    if (Date.now() - liveLoadedAt > 60e3) reloadCloud();
+    else if (Date.now() - staticCheckedAt > 10 * 60e3) refreshStatic(false).then(ch => { if (ch) refreshUi(true); }).catch(() => {});
+  });
+
+  let channel = null, rtSeen = false;
   async function enterCloud(email) {
-    mode = 'cloud'; userEmail = email;
+    mode = 'cloud'; userEmail = email; store.set('cloudUser', email);
     const cache = store.get('cloudcache', null);
     if (cache) {
       ({ DATA, alerts, events, births, session } = cache); matings = cache.matings || []; aiRams = cache.aiRams || [];
       rebuildIndex(); applyOutbox(n => label(byNum.get(n)) || n); rebuildIndex(); refreshUi(true);
     }
     setSync('busy', 'Sæki gögn…');
-    if (!channel) channel = sb.channel('fjarapp').on('postgres_changes', { event: '*', schema: 'public' }, () => reloadCloud()).subscribe();
-    try { await loadCloud(); loadErr = ''; } catch (err) {
-      // Gögn náðust ekki (t.d. netlaust): unnið áfram með síðustu gögn; reynt aftur þegar samband kemst á („online“).
-      loadErr = /permission|42501|JWT/i.test(err.message) ? 'Netfangið er ekki á notendalista' : 'Næ ekki í gagnagrunn – sýni síðustu gögn';
-      refreshUi(true); return;
-    }
-    refreshUi(true); flush();
-    offerMigration();
+    // Fjárvís-gögnin úr geymslu tækisins birtast strax (líka án nets)
+    loadStaticCache().then(ok => { if (ok && mode === 'cloud') refreshUi(true); });
+    if (!channel) channel = sb.channel('fjarapp').on('postgres_changes', { event: '*', schema: 'public' }, p => rtChanged(p && p.table))
+      .subscribe(st => { if (st === 'SUBSCRIBED') { if (rtSeen) reloadCloud(); rtSeen = true; } });   // endurtenging: sækja það sem fór fram hjá
+    if (await syncAll()) offerMigration();
+  }
+  function leaveCloud() {
+    clearTimeout(loadTimer); loadTimer = null; loadDelay = 0; loadErr = ''; sendKind = '';
+    if (channel) { try { sb.removeChannel(channel); } catch { /* */ } channel = null; rtSeen = false; }
+    store.del('cloudcache'); store.del('cloudUser'); clearStatic();
+    loadLocal(); refreshUi(true);
   }
 
-  // Flytja það sem skráð var í þessu tæki (staðbundinn hamur) yfir í sameiginlega grunninn – einu sinni.
-  function offerMigration() {
-    if (store.get('migrated', false)) return;
-    const lEvents = store.get('events', []), lBirths = store.get('births', []), lAlerts = store.get('alerts', {}), lMatings = store.get('matings', []);
-    const localData = window.FJAR_DATA || store.get('data', null);
-    const needAnimals = !DATA.animals.length && localData && localData.animals && localData.animals.length;
-    const n = lEvents.length + lBirths.length + Object.keys(lAlerts).length + lMatings.length;
-    if (!n && !needAnimals) { store.set('migrated', true); return; }
-    const msg = [needAnimals ? `• ${localData.animals.length} gripi úr Fjárvís-skránni` : '', lEvents.length ? `• ${lEvents.length} atburði` : '',
-      lBirths.length ? `• ${lBirths.length} burði` : '', lMatings.length ? `• ${lMatings.length} fangskráningar` : '', Object.keys(lAlerts).length ? `• viðvaranir á ${Object.keys(lAlerts).length} gripum` : ''].filter(Boolean).join('\n');
-    if (!confirm(`Flytja úr þessu tæki í sameiginlega gagnagrunninn?\n\n${msg}`)) return;
-    if (needAnimals) uploadAnimals(localData);
-    for (const e of lEvents) enqueue({ k: 'event.add', p: { client_id: e.id || uid(), num: e.num, eid: e.eid || null, tegund: e.type, gildi: String(e.value), skrad_tima: new Date(e.ts).toISOString() } });
-    for (const [num, list] of Object.entries(lAlerts)) enqueue({ k: 'alerts.set', p: { num, list } });
-    for (const b of lBirths) enqueue({ k: 'birth.add', p: birthRow(b) });
-    for (const m of lMatings) enqueue({ k: 'fang.add', p: matingRow(m) });
-    store.set('migrated', true);
-    reloadCloud();
+  // Flytja það sem skráð var í þessu tæki utan innskráningar („Aðeins í þessu tæki“) yfir í sameiginlega grunninn.
+  // Boðið við hverja innskráningu ef eitthvað slíkt finnst; að flutningi loknum eru staðbundnu skráningarnar hreinsaðar
+  // svo þær séu ekki boðnar aftur. (Eldri útgáfur skildu þær eftir og buðu aðeins einu sinni – þá gátu nýjar skráningar orðið eftir.)
+  let migrating = false;
+  async function offerMigration() {
+    if (migrating || mode !== 'cloud') return;
+    migrating = true;
+    try {
+      const legacy = store.get('migrated', false) === true;
+      const lEvents = store.get('events', []), lBirths = store.get('births', []), lMatings = store.get('matings', []);
+      const lAlerts = legacy ? {} : store.get('alerts', {});   // gamlar viðvaranir voru fluttar á sínum tíma og mega ekki skrifa yfir nýrri
+      const localData = window.FJAR_DATA || store.get('data', null);
+      const needAnimals = !DATA.animals.length && localData && localData.animals && localData.animals.length;
+      // Hvað er þegar í grunninum? Líka það sem hefur verið eytt þar – það á ekki að flytja aftur.
+      const known = async (table, ids) => { const s = new Set(outbox.map(o => o.p && o.p.client_id).filter(Boolean));
+        for (let i = 0; i < ids.length; i += 100) for (const x of await q(sb.from(table).select('client_id').in('client_id', ids.slice(i, i + 100)))) s.add(x.client_id);
+        return s; };
+      const [kE, kB, kM] = await Promise.all([known('atburdir', lEvents.map(e => e.id).filter(Boolean)), known('burdur', lBirths.map(b => b.id).filter(Boolean)), known('fang', lMatings.map(m => m.id).filter(Boolean))]);
+      const nE = lEvents.filter(e => !e.id || !kE.has(e.id)), nB = lBirths.filter(b => !kB.has(b.id)), nM = lMatings.filter(m => !kM.has(m.id));
+      const nA = Object.entries(lAlerts).filter(([, l]) => l && l.length);
+      const done = () => { for (const k of ['events', 'births', 'matings', 'alerts']) store.del(k); store.set('migrated', 2); };
+      if (!nE.length && !nB.length && !nM.length && !nA.length && !needAnimals) return done();
+      const msg = [needAnimals ? `• ${localData.animals.length} gripi úr Fjárvís-skránni` : '', nE.length ? `• ${nE.length} atburði` : '',
+        nB.length ? `• ${nB.length} burði` : '', nM.length ? `• ${nM.length} fangskráningar` : '', nA.length ? `• viðvaranir á ${nA.length} gripum` : ''].filter(Boolean).join('\n');
+      if (!confirm(`Flytja úr þessu tæki í sameiginlega gagnagrunninn?\n\n${msg}`)) return;   // spurt aftur við næstu innskráningu
+      if (needAnimals) uploadAnimals(localData);
+      for (const e of nE) enqueue({ k: 'event.add', p: { client_id: e.id || uid(), num: e.num, eid: e.eid || null, tegund: e.type, gildi: String(e.value), skrad_tima: new Date(e.ts).toISOString() } });
+      for (const [num, list] of nA) ops.setAlerts(num, [...new Set([...(alerts[num] || []), ...list])]);   // bætt við þær sem fyrir eru
+      for (const b of nB) enqueue({ k: 'birth.add', p: birthRow(b) });
+      for (const m of nM) enqueue({ k: 'fang.add', p: matingRow(m) });
+      done();
+      reloadCloud();
+    } catch (err) { console.warn('Flutningur úr tæki tókst ekki – reynt aftur næst', err); }
+    finally { migrating = false; }
   }
   function uploadAnimals(obj) {
     enqueue({ k: 'gripir.upsert', p: { rows: obj.animals.map(a => toRow({ ...a, source: obj.source })) } });
@@ -578,11 +704,16 @@
 
   // ---------- Flipar ----------
   let activeTab = 'home';
-  document.querySelectorAll('.tab').forEach(b => b.addEventListener('click', () => b.dataset.tab === 'more' ? openMore() : showTab(b.dataset.tab)));
+  document.querySelectorAll('.tab').forEach(b => b.addEventListener('click', () => {
+    if (b.dataset.tab === 'more') return openMore();
+    if (b.dataset.tab === activeTab) window.scrollTo(0, 0);   // ýtt á flipann sem er opinn = efst á síðuna
+    showTab(b.dataset.tab);
+  }));
   function showTab(name) {
+    const same = name === activeTab;   // sami skjár teiknaður upp á nýtt (t.d. ný gögn bárust): skrunstaðan helst
     activeTab = name;
     if (name === 'home') safely('Forsíða', renderHome);
-    if (name !== 'home') window.scrollTo(0, 0);
+    if (!same) window.scrollTo(0, 0);
     document.querySelectorAll('.tab').forEach(b => b.classList.toggle('active', b.dataset.tab === name));
     document.querySelectorAll('.panel').forEach(p => p.classList.toggle('active', p.id === 'tab-' + name));
     if (name === 'count') safely('Talning', renderCount);
@@ -1401,7 +1532,8 @@
   let current = null;
   // Villa við að teikna spjald má ekki skilja spjald fyrri kindar eftir á skjánum (þá héldi maður að það ætti við þá sem var skönnuð).
   function show(a, opts = {}) {
-    try { showCard(a, opts); } catch (err) {
+    const other = !a || !current || current.num !== a.num;   // annar gripur en sá sem var á skjánum → spjaldið sýnt frá toppi
+    try { showCard(a, opts); if (other) window.scrollTo(0, 0); } catch (err) {
       reportError('Spjald', err);
       const card = $('#card'); card.className = 'card';
       card.innerHTML = `<div class="notice bad"><strong>Ekki tókst að sýna ${esc(a ? label(a) : 'gripinn')}</strong><div class="sub">${esc((err && err.message) || err)}</div></div>`;
@@ -1584,7 +1716,7 @@
     const a = byEid.get(eid);
     // Skönnun í röð (t.d. talning) skiptir út spjaldinu í sögunni í stað þess að hlaða upp hundruðum skjáa
     if (activeTab === 'scan' && history.state?.tab === 'scan' && history.state?.num) navReplace = true;
-    showTab('scan');
+    showTab('scan'); window.scrollTo(0, 0);   // hver skönnun sýnir spjaldið frá toppi (líka sama kind aftur)
     $('#searchResults').innerHTML = '';
     if (!a) { show(null, { eid: raw.trim() }); return; }
     const repeat = !ops.scan(a.num);
@@ -2582,7 +2714,7 @@
         const badAfter = store.get('outbox_villur', []);
         if (badAfter.length > badBefore) { alert('Villa við að senda í gagnagrunninn:\n' + badAfter[badAfter.length - 1].err + (/saedingarhrutar/.test(badAfter[badAfter.length - 1].err) ? '\n\nHefur SQL-skráin fyrir sæðingarhrúta verið keyrð?' : '')); return; }
         if (pending()) { alert('Ekkert netsamband – gögnin sendast þegar samband kemst á.'); return; }
-        await loadCloud(); refreshUi(true);
+        await loadLive(); refreshUi(true);
         const aiNow = aiRams.length;
         const nDeadFile = obj.animals.filter(a => a.status && a.status !== 'Lifandi').length;
         const nDeadDb = DATA.animals.filter(a => a.status && a.status !== 'Lifandi').length;
@@ -2610,10 +2742,17 @@
   }
   async function logout() {
     if (outbox.length && !confirm(`${outbox.length} skráningar bíða enn eftir að sendast. Skrá út samt? Þær sendast næst þegar þú skráir þig inn.`)) return;
-    await sb.auth.signOut();
-    if (channel) { sb.removeChannel(channel); channel = null; }
-    store.del('cloudcache');
-    loadLocal(); refreshUi(true);
+    // Án nets nær útskráningin ekki til þjónsins – þá er innskráningin fjarlægð úr þessu tæki svo appið skrái sig ekki sjálft inn aftur.
+    try { const r = await sb.auth.signOut(); if (r && r.error) await sb.auth.signOut({ scope: 'local' }); } catch { /* */ }
+    leaveCloud();
+  }
+  // Sækja allt aftur úr grunninum (líka Fjárvís-gögnin sem annars eru geymd í tækinu)
+  async function resyncAll() {
+    if (mode !== 'cloud') return;
+    if (!navigator.onLine) { toast('Ekkert netsamband – reyndu aftur þegar síminn er nettengdur'); return; }
+    toast('Sæki öll gögn aftur…');
+    const ok = await syncAll();
+    if (ok) { await refreshStatic(true); refreshUi(true); toast('Öll gögn sótt aftur'); } else toast('Náði ekki í grunninn – reyndu aftur');
   }
 
   // ---------- Skjár ----------
@@ -2623,8 +2762,9 @@
       ? `<button type="button" id="syncStatus" class="sync ok" title="Staða samstillingar – ýttu til að sjá nánar">Samstillt</button> Innskráð(ur): <strong>${esc(userEmail)}</strong> · <button type="button" class="link2" id="btnPw">Breyta lykilorði</button> · <button type="button" class="link2" id="btnLogout">Skrá út</button>`
       : `<span class="sync off">Aðeins í þessu tæki</span> <button type="button" class="secondary" id="btnLogin">Skrá inn í sameiginleg gögn</button>`;
     foot.innerHTML = `<div>${who}</div><div>${DATA.animals.length ? `Gögn: ${esc(DATA.source)} (${esc(DATA.updated)}) · ${live.length} lifandi gripir` : ''}
-      ${(mode === 'cloud' || !window.FJAR_DATA) ? ' · <button type="button" class="link2" id="loadData">Uppfæra gögn úr Fjárvís</button>' : ''}</div>
-      <div class="ver">Útgáfa ${APP_VERSION}${document.body.dataset.version !== APP_VERSION ? ' · <strong>síðan er úrelt – endurhlaððu</strong>' : ''}</div>`;
+      ${(mode === 'cloud' || !window.FJAR_DATA) ? ' · <button type="button" class="link2" id="loadData">Uppfæra gögn úr Fjárvís</button>' : ''}${mode === 'cloud' ? ' · <button type="button" class="link2" id="btnResync">Sækja allt aftur</button>' : ''}</div>
+      <div class="ver">Útgáfa ${APP_VERSION}${navigator.serviceWorker && navigator.serviceWorker.controller ? ' · opnast án nets ✓' : ''}${document.body.dataset.version !== APP_VERSION ? ' · <strong>síðan er úrelt – endurhlaððu</strong>' : ''}</div>`;
+    const rs = $('#btnResync'); if (rs) rs.addEventListener('click', resyncAll);
     const bl = $('#btnLogin'); if (bl) bl.addEventListener('click', login);
     const bo = $('#btnLogout'); if (bo) bo.addEventListener('click', logout);
     const bp = $('#btnPw'); if (bp) bp.addEventListener('click', changePassword);
@@ -2652,8 +2792,34 @@
   loadLocal();
   refreshUi(true);
   if (sb) {
-    sb.auth.getSession().then(({ data }) => { if (data.session) enterCloud(data.session.user.email); });
-    sb.auth.onAuthStateChange((ev, s) => { if (ev === 'SIGNED_OUT' && mode === 'cloud') { loadLocal(); refreshUi(true); } });
+    // Innskráning sem er til í tækinu en náði ekki að endurnýjast (oftast netleysi, meira en klst. frá síðustu notkun) skilar engri lotu.
+    // Þá er samt haldið áfram í sameiginlegu gögnunum með það sem er geymt í tækinu; skráningar fara í biðröð og sendast þegar samband næst.
+    const AUTH_KEY = 'sb-' + new URL(SB_URL).hostname.split('.')[0] + '-auth-token';
+    const hasStoredLogin = () => { try { return !!localStorage.getItem(AUTH_KEY); } catch { return false; } };
+    sb.auth.getSession().then(({ data }) => {
+      if (mode === 'cloud') return;
+      if (data && data.session) return enterCloud(data.session.user.email);
+      const u = store.get('cloudUser', '');
+      if (u && hasStoredLogin()) enterCloud(u);
+    }).catch(err => console.warn('getSession', err));
+    sb.auth.onAuthStateChange((ev, s) => {
+      // Ekki má kalla á Supabase beint úr þessu falli (læsing í safninu) – því setTimeout.
+      if (ev === 'SIGNED_OUT') { setTimeout(() => { if (mode === 'cloud') leaveCloud(); else store.del('cloudUser'); }, 0); return; }
+      if ((ev === 'SIGNED_IN' || ev === 'TOKEN_REFRESHED') && s && s.user) setTimeout(() => {
+        if (mode !== 'cloud') enterCloud(s.user.email);
+        else if (loadErr || outbox.length) { flushDelay = 0; flush(); if (loadErr) reloadCloud(); }   // innskráning komin í lag: senda og sækja
+      }, 0);
+    });
+  }
+  // Þjónustuforrit (service worker): skel appsins er geymd í tækinu svo það opnist án nets, ef vafrinn styður það.
+  // Ekki á þróunarvél (localhost) nema slóðin endi á ?sw=1.
+  if ('serviceWorker' in navigator && (!/^(localhost|127\.0\.0\.1)$/.test(location.hostname) || /[?&]sw=1/.test(location.search))) {
+    navigator.serviceWorker.register('sw.js').then(() => navigator.serviceWorker.ready).then(reg => {
+      const urls = [location.href.split('#')[0].split('?')[0], ...[...document.querySelectorAll('script[src], link[rel=stylesheet], link[rel~=icon], link[rel=apple-touch-icon], link[rel=manifest], .brand img')].map(e => e.src || e.href)]
+        .filter(u => u.startsWith(location.origin) && !/\/data\.js/.test(u));
+      if (reg.active) reg.active.postMessage({ type: 'cache', urls });   // skrárnar sem síðan notar núna, svo hún opnist án nets strax næst
+    }).catch(err => console.warn('service worker', err));
+    navigator.serviceWorker.addEventListener('controllerchange', () => refreshUi(true));
   }
   window.fjarapp = { handleEid, get mode() { return mode; }, get outbox() { return outbox; } }; // til prófunar
 })();
