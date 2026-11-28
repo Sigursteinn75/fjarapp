@@ -20,7 +20,7 @@
   // ---------- Hjálparföll ----------
   const $ = s => document.querySelector(s);
   const on = (s, ev, fn) => { const el = document.querySelector(s); if (el) el.addEventListener(ev, fn); else console.warn('Vantar ' + s); };
-  const APP_VERSION = '2026-11-28ab';
+  const APP_VERSION = '2026-11-28ac';
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const p2 = n => String(n).padStart(2, '0');
   const fmtTime = ts => { const d = new Date(ts); return `${p2(d.getHours())}:${p2(d.getMinutes())}`; };
@@ -454,7 +454,45 @@
     if (name === 'births') renderBirths();
     if (name === 'fang') renderFang();
     if (name === 'herd') renderHerd();
+    navSchedule();
   }
+
+  // ---------- Til baka: saga skjáa (history API – bakk-stroka/hnappur símans virkar líka) ----------
+  // Hver skjár = { tab, num }. „← Gripir“ í hausnum fer á skjáinn sem maður kom frá.
+  const TAB_LABEL = { home: 'Heim', fang: 'Fang', births: 'Burður', herd: 'Gripir', count: 'Talning', alerts: 'Viðvaranir', events: 'Atburðir', scan: 'Leit' };
+  const navY = new Map();                    // skrunstaða hvers skjás (id -> y)
+  let navRestoring = false, navReplace = false, navPending = false, navSeq = Date.now();
+  try { history.scrollRestoration = 'manual'; } catch { /* */ }
+  const screenNow = () => ({ tab: activeTab, num: activeTab === 'scan' && current ? current.num : null });
+  const screenName = s => s.num ? (s.num + (byNum.get(s.num)?.name ? ' ' + byNum.get(s.num).name : '')) : (TAB_LABEL[s.tab] || 'Til baka');
+  function navSchedule() { if (navRestoring || navPending) return; navPending = true; queueMicrotask(navRecord); }
+  function navRecord() {
+    navPending = false;
+    const s = screenNow(), cur = history.state;
+    if (cur && cur.tab === s.tab && cur.num === s.num) { navReplace = false; return navButton(); }
+    if (!cur || navReplace) history.replaceState({ ...s, id: cur?.id || ++navSeq, depth: cur?.depth || 0, prev: cur?.prev || '' }, '');
+    else history.pushState({ ...s, id: ++navSeq, depth: (cur.depth || 0) + 1, prev: screenName(cur) }, '');
+    navReplace = false;
+    navButton();
+  }
+  function navButton() {
+    const st = history.state || {}, btn = $('#navBack'), vis = (st.depth || 0) > 0 && st.tab !== 'home';
+    btn.hidden = !vis; $('.topbar .brand').hidden = vis;
+    if (vis) btn.querySelector('span').textContent = st.prev || 'Til baka';
+  }
+  addEventListener('scroll', () => { if (history.state?.id) navY.set(history.state.id, scrollY); }, { passive: true });
+  addEventListener('popstate', e => {
+    const st = e.state; if (!st) return;
+    if ($('#dlg').open) $('#dlg').close();
+    navRestoring = true;
+    try {
+      showTab(st.tab);
+      if (st.num) { const a = byNum.get(st.num); if (a) show(a, { quiet: true }); }
+    } finally { navRestoring = false; }
+    navButton();
+    const y = navY.get(st.id) || 0; requestAnimationFrame(() => scrollTo(0, y));
+  });
+  on('#navBack', 'click', () => history.back());
 
   // ---------- Gripalisti (eins og Gripaleit í Fjárvís) ----------
   const herdView = { q: '', status: 'live', sex: '', year: '', geno: '', lambs: '', kg: '', blup: '', sort: 'num', dir: 1 };
@@ -966,6 +1004,7 @@
   let current = null;
   function show(a, opts = {}) {
     current = a;
+    navSchedule();
     const card = $('#card');
     if (!a) {
       card.className = 'card';
@@ -1126,6 +1165,8 @@
     if (eid.length < 10) return;
     if (lambDlg.active) { lambDlg.fill(raw.trim()); return; } // burðarskráning opin: merkið fer í örmerkjareit
     const a = byEid.get(eid);
+    // Skönnun í röð (t.d. talning) skiptir út spjaldinu í sögunni í stað þess að hlaða upp hundruðum skjáa
+    if (activeTab === 'scan' && history.state?.tab === 'scan' && history.state?.num) navReplace = true;
     showTab('scan');
     $('#searchResults').innerHTML = '';
     if (!a) { show(null, { eid: raw.trim() }); return; }
