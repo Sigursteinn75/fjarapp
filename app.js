@@ -20,7 +20,7 @@
   // ---------- Hjálparföll ----------
   const $ = s => document.querySelector(s);
   const on = (s, ev, fn) => { const el = document.querySelector(s); if (el) el.addEventListener(ev, fn); else console.warn('Vantar ' + s); };
-  const APP_VERSION = '2026-11-28t';
+  const APP_VERSION = '2026-11-28u';
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const p2 = n => String(n).padStart(2, '0');
   const fmtTime = ts => { const d = new Date(ts); return `${p2(d.getHours())}:${p2(d.getMinutes())}`; };
@@ -117,6 +117,8 @@
   const RIDU_BINS = [['VV', 'V/V', '#0f6e56'], ['VMV', 'V/MV', '#1d9e75'], ['V', 'V/x', '#5dcaa5'], ['MVMV', 'MV/MV', '#378add'], ['MV', 'MV/x', '#85b7eb'], ['x', 'x/x', '#ef9f27'], ['risk', 'VRQ', '#e24b4a'], ['empty', 'ógreind', '#c9c7bd']];
   const blCls = v => v == null ? '' : v >= 110 ? 'b3' : v >= 105 ? 'b2' : v >= 95 ? 'b1' : 'b0';
   const fmtB = v => v == null ? '–' : String(Math.round(v));
+  let colorList = [], hornList = [];   // vallistar úr töflum litir og hornalag: [ { heiti, kodi, rodun } ]
+  const traitVal = r => r.kodi != null ? `${r.kodi} ${r.heiti}` : r.heiti;
   const byEid = new Map(), byNum = new Map();
   let live = [];
 
@@ -203,9 +205,17 @@
       case 'scan.add': return ok(await sb.from('talning_skannar').upsert(p, { onConflict: 'talning_id,num', ignoreDuplicates: true }));
       case 'ai.upsert':
         return ok(await sb.from('saedingarhrutar').upsert(p.rows, { onConflict: 'num' }));
-      case 'gripir.upsert':
-        for (let i = 0; i < p.rows.length; i += 500) ok(await sb.from('gripir').upsert(p.rows.slice(i, i + 500), { onConflict: 'num' }));
+      case 'gripir.patch':
+        return ok(await sb.from('gripir').update({ litur: p.litur, horn: p.horn, handbreytt: p.handbreytt }).eq('num', p.num));
+      case 'gripir.upsert': {
+        // Reitir sem hefur verið breytt í appinu (handbreytt) halda gildinu sínu þegar gögn eru uppfærð úr Fjárvís.
+        const keep = new Map();
+        const hr = await sb.from('gripir').select('*').neq('handbreytt', '{}');
+        if (!hr.error) for (const x of hr.data) keep.set(x.num, x);
+        const rows = p.rows.map(r => { const k = keep.get(r.num); if (!k) return r; const c = { ...r }; for (const f of k.handbreytt || []) if (f in k) c[f] = k[f]; return c; });
+        for (let i = 0; i < rows.length; i += 500) ok(await sb.from('gripir').upsert(rows.slice(i, i + 500), { onConflict: 'num' }));
         return;
+      }
     }
   }
   async function flush() {
@@ -234,7 +244,7 @@
 
   const fromRow = r => ({ eid: r.eid || '', num: r.num, name: r.nafn || '', year: r.faedingarar || '', sex: r.kyn || '', sire: r.fadir || '',
     dam: r.modir || '', color: r.litur || '', horns: r.horn || '', status: r.stada || '', geno: r.arfgerd || '', note: r.athugasemd || '',
-    farm: r.bu || '', fid: r.fjarvis_id || '', afdrif: r.afdrif || '', died: r.danardagur || '' });
+    farm: r.bu || '', fid: r.fjarvis_id || '', afdrif: r.afdrif || '', died: r.danardagur || '', edited: r.handbreytt || [] });
   const toRow = a => ({ num: a.num, eid: a.eid || null, nafn: a.name || null, faedingarar: a.year || null, kyn: a.sex || null, fadir: a.sire || null,
     modir: a.dam || null, litur: a.color || null, horn: a.horns || null, stada: a.status || null, arfgerd: a.geno || null, athugasemd: a.note || null,
     bu: a.farm || null, fjarvis_id: a.fid ? Number(a.fid) : null, afdrif: a.afdrif || null, danardagur: a.died || null,
@@ -270,6 +280,11 @@
         if (r.uppfaert > BL.updated) BL.updated = r.uppfaert;
       }
     } catch (e) { console.warn('kynbotamat:', e.message); }
+    try {
+      const [li, ho] = await Promise.all([sb.from('litir').select('heiti,kodi,rodun').eq('virkur', true), sb.from('hornalag').select('heiti,kodi,rodun').eq('virkur', true)]);
+      const srt = l => l.sort((x, y) => (x.rodun ?? x.kodi ?? 999) - (y.rodun ?? y.kodi ?? 999) || x.heiti.localeCompare(y.heiti));
+      colorList = li.error ? [] : srt(li.data); hornList = ho.error ? [] : srt(ho.data);
+    } catch (e) { colorList = []; hornList = []; }
     ARF.byId.clear(); ARF.byNum.clear();
     try {
       for (const r of await all(() => sb.from('arfgerdir').select('id,num,flag1,flag2').order('id'))) {
@@ -378,6 +393,13 @@
     delEvent(id) {
       events = events.filter(e => e.id !== id); saveLocal();
       if (mode === 'cloud') enqueue({ k: 'event.del', p: { client_id: id } });
+    },
+    setTraits(a, color, horns) {
+      const ch = [color !== a.color ? 'litur' : '', horns !== a.horns ? 'horn' : ''].filter(Boolean);
+      if (!ch.length) return;
+      a.color = color; a.horns = horns; a.edited = [...new Set([...(a.edited || []), ...ch])];
+      saveLocal();
+      if (mode === 'cloud') enqueue({ k: 'gripir.patch', p: { num: a.num, litur: color || null, horn: horns || null, handbreytt: a.edited } });
     },
     setAlerts(num, list) {
       if (list.length) alerts[num] = list; else delete alerts[num];
@@ -1004,6 +1026,7 @@
         <div class="blgrid">${T.filter(([, k]) => bl[k] != null).map(([l, k]) => `<div class="${blCls(bl[k])}"><span>${l}</span><b>${fmtB(bl[k])}</b></div>`).join('')}</div>
         <div class="sub">Úr Fjárvís${BL.updated ? ' ' + esc(fmtIsDate(BL.updated.slice(0, 10))) : ''}. 100 = meðaltal stofnsins, hærra er betra.</div></div>`;
     })() : '';
+    const canTrait = /^\d\d-\d\d\d$/.test(a.num) && !a.isLamb && a.status !== OTHER_FARM && a.status !== 'Sæðingarhrútur';
     const lcull = a.status === 'Lifandi' ? lastCull(a.num) : null;
     const cullInfo = lcull ? `<div class="notice warn"><strong>Merkt til förgunar:</strong> ${esc(cullReason(lcull.value))}${cullNote(lcull.value) ? ' – ' + esc(cullNote(lcull.value)) : ''} <span class="sub">(${esc(fmtDate(lcull.ts))})</span></div>` : '';
     const lmDays = lm ? daysSince(lm.date) : 0;
@@ -1033,8 +1056,8 @@
         <div><dt>Aldur</dt><dd>${esc(age(a) || '–')}</dd></div>
         <div><dt>Faðir</dt><dd>${parentLink(a.sire)}</dd></div>
         <div><dt>Móðir</dt><dd>${parentLink(a.dam)}</dd></div>
-        <div><dt>Litur</dt><dd>${esc(a.color || '–')}</dd></div>
-        <div><dt>Horn</dt><dd>${esc(a.horns || '–')}</dd></div>
+        <div><dt>Litur${canTrait ? ' <button type="button" class="editbtn" data-act="traits" aria-label="Breyta lit og hornum">✎</button>' : ''}</dt><dd>${esc(a.color || '–')}</dd></div>
+        <div><dt>Horn${canTrait ? ' <button type="button" class="editbtn" data-act="traits" aria-label="Breyta lit og hornum">✎</button>' : ''}</dt><dd>${esc(a.horns || '–')}</dd></div>
         ${a.farm && a.status !== OTHER_FARM ? `<div><dt>Bú</dt><dd>${esc(a.farm)}</dd></div>` : ''}
       </dl>
       ${blupInfo}
@@ -1125,10 +1148,36 @@
   const cullNote = v => String(v || '').split(' – ').slice(1).join(' – ');
   const lastCull = num => events.filter(e => e.num === num && e.type === 'cull').sort((a, b) => b.ts - a.ts)[0];
 
+  // Breyta lit og hornalagi – valið úr töflunum litir og hornalag í Supabase
+  async function editTraits(a) {
+    if (!colorList.length || !hornList.length) { alert('Vallistar fyrir lit og horn finnast ekki. Keyra þarf supabase/2026-11-28_litir_horn.sql í Supabase (og vera innskráður).'); return; }
+    const bare = v => String(v || '').replace(/^\d+\s+/, '').trim();
+    const opts = (list, cur, groups) => {
+      const curB = bare(cur); let found = false;
+      const opt = r => { const v = traitVal(r), sel = r.heiti === curB; if (sel) found = true; return `<option value="${esc(v)}"${sel ? ' selected' : ''}>${esc(v)}</option>`; };
+      let html = '';
+      if (groups) {
+        const G = { 1: 'Hvítt', 2: 'Grátt', 3: 'Svart', 4: 'Mórautt', 5: 'Grámórautt' };
+        const by = new Map(); for (const r of list) { const g = Math.floor((r.kodi ?? r.rodun ?? 0) / 10); if (!by.has(g)) by.set(g, []); by.get(g).push(r); }
+        for (const [g, l] of [...by.entries()].sort((x, y) => x[0] - y[0])) html += `<optgroup label="${esc(G[g] || 'Annað')}">${l.map(opt).join('')}</optgroup>`;
+      } else html = list.map(opt).join('');
+      return `<option value=""${!cur ? ' selected' : ''}>– ekki skráð –</option>${cur && !found ? `<option value="${esc(cur)}" selected>${esc(cur)}</option>` : ''}${html}`;
+    };
+    const p = dialog(`Litur og horn – ${label(a)}`, `
+      <label class="fl">Litur<select name="litur">${opts(colorList, a.color, true)}</select></label>
+      <label class="fl">Horn<select name="horn">${opts(hornList, a.horns, false)}</select></label>
+      <p class="lbl">Breytingin geymist í appinu og helst þótt gögn séu uppfærð úr Fjárvís. Mundu að skrá hana líka í Fjárvís.</p>
+      <input type="hidden" name="v" value="ok">`);
+    const v = await p; if (v == null) return;
+    ops.setTraits(a, $('#dlgBody [name=litur]').value, $('#dlgBody [name=horn]').value);
+    show(a, { quiet: true });
+  }
+
   async function action(act) {
     const a = current; if (!a) return;
     if (act === 'alert') return editAlerts(a);
     if (act === 'tree') return openPedigree(a);
+    if (act === 'traits') return editTraits(a);
     if (act === 'birth') return lambDlg.open(a);
     if (act === 'fang') return registerMating(a);
     if (act === 'fetus') {
