@@ -50,7 +50,7 @@ create table if not exists public.atburdir (
   client_id  text unique,               -- kemur í veg fyrir tvískráningu ef sending er endurtekin
   num        text not null,
   eid        text,
-  tegund     text not null,             -- weight | score | med | note
+  tegund     text not null,             -- weight | score | med | note | fetus | cull (ástæða förgunar)
   gildi      text not null,
   skrad_tima timestamptz not null default now(),
   skrad_af   text default (auth.jwt() ->> 'email'),

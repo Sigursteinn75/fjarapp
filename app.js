@@ -20,7 +20,7 @@
   // ---------- Hjálparföll ----------
   const $ = s => document.querySelector(s);
   const on = (s, ev, fn) => { const el = document.querySelector(s); if (el) el.addEventListener(ev, fn); else console.warn('Vantar ' + s); };
-  const APP_VERSION = '2026-11-28c';
+  const APP_VERSION = '2026-11-28d';
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const p2 = n => String(n).padStart(2, '0');
   const fmtTime = ts => { const d = new Date(ts); return `${p2(d.getHours())}:${p2(d.getMinutes())}`; };
@@ -515,7 +515,19 @@
     const causeOf = f => CAUSES.find(c => c[3].test(f || ''))[0];
     const cc = {}; for (const g of last5) { const k = causeOf(g.a.afdrif); cc[k] = (cc[k] || 0) + 1; }
     const yearsBack = [...new Set(gone.map(g => g.y))].sort((a, b) => b - a).slice(0, 6);
-    const ending = gone.length ? `<div class="hcard" id="endingCard"><div class="hrow"><h3>Ending áa</h3><span class="cnt ok">${f1(mean(last5))} vetra</span></div>
+    // Öll afdrif Fjárvís síðustu 10 ár: fjöldi og meðalaldur
+    const fateMap = {}; for (const g of last10) (fateMap[g.a.afdrif] = fateMap[g.a.afdrif] || []).push(g);
+    const fateRows = Object.entries(fateMap).sort((p, q) => q[1].length - p[1].length)
+      .map(([f, l]) => `<tr><td><i style="background:${CAUSES.find(c => c[0] === causeOf(f))[2]}"></i>${esc(f)}</td><td>${l.length}</td><td>${f1(mean(l))}</td></tr>`).join('');
+    // Ástæður förgunar skráðar í appinu (nýjasta skráning á hverjum grip)
+    const cullBy = new Map(); for (const e of events.filter(e => e.type === 'cull')) { const p = cullBy.get(e.num); if (!p || p.ts < e.ts) cullBy.set(e.num, e); }
+    const culls = [...cullBy.values()];
+    const cullCount = {}; for (const e of culls) { const r = cullReason(e.value); cullCount[r] = (cullCount[r] || 0) + 1; }
+    const maxCull = Math.max(1, ...Object.values(cullCount));
+    const cullHtml = culls.length
+      ? `<div class="cullbars">${Object.entries(cullCount).sort((p, q) => q[1] - p[1]).map(([r, n]) => `<button type="button" class="cbar" data-cullreason="${esc(r)}"><span>${esc(r)}</span><div><div style="width:${n / maxCull * 100}%"></div></div><b>${n}</b></button>`).join('')}</div>`
+      : '<p class="lbl" style="margin:4px 0">Engin skráð enn. Ýttu á <b>Förgun</b> á spjaldi kindar til að skrá ástæðu – þá safnast hér yfirlit.</p>';
+    const ending = gone.length || culls.length ? `<div class="hcard" id="endingCard"><div class="hrow"><h3>Ending áa</h3><span class="cnt ok">${f1(mean(last5))} vetra</span></div>
       <div class="kpis">
         <div><b>${f1(mean(last5))}</b><span class="lbl">meðalaldur við brottfall (5 ár)</span></div>
         <div><b>${old6}%</b><span class="lbl">náðu 6 vetrum eða meira</span></div>
@@ -526,6 +538,10 @@
       <div class="lbl" style="margin:12px 0 4px">Orsakir brottfalls, síðustu 5 ár (${last5.length} ær)</div>
       <div class="stack">${CAUSES.map(([k, , c]) => cc[k] ? `<div style="width:${cc[k] / last5.length * 100}%;background:${c}"></div>` : '').join('')}</div>
       <div class="legend">${CAUSES.map(([k, t, c]) => `<span><i style="background:${c}"></i>${t} ${cc[k] || 0}</span>`).join('')}</div>
+      <details class="fates"><summary>Öll afdrif síðustu 10 ár</summary>
+        <table class="ytable ftable"><thead><tr><th>Afdrif</th><th>Fjöldi</th><th>Meðalaldur</th></tr></thead><tbody>${fateRows}</tbody></table></details>
+      <div class="lbl" style="margin:12px 0 4px">Ástæður förgunar – skráðar í appinu${culls.length ? ` (${culls.length})` : ''}</div>
+      ${cullHtml}
       <div class="lbl" style="margin:12px 0 4px">Eftir árum – ýttu á ár til að sjá ærnar</div>
       <div class="years">${yearsBack.map(y => { const l = gone.filter(g => g.y === y); const m2 = mean(l);
         return `<button type="button" class="yrow ybtn" data-endyear="${y}"><span class="yy">${y}</span><div class="mbar"><div style="width:${Math.min(100, m2 / 10 * 100)}%"></div></div><span class="yp"><b>${f1(m2)}</b><span class="lbl"> · ${l.length}</span></span></button>`; }).join('')}</div>
@@ -544,12 +560,14 @@
     const watch = mated.filter(e => { const d = daysSince(lastM.get(e.num).date); return d >= 14 && d <= 21; });
     const kin = matings.filter(x => x.ram && byNum.has(numOf(x.ram)) && byNum.get(x.ewe) && kinship(byNum.get(x.ewe), numOf(x.ram)).length);
     const noTag = live.filter(a => !a.eid);
+    const toCull = live.filter(a => lastCull(a.num));
     const missingLambs = ewes.filter(e => { const f = lastFetus(e.num); if (!f) return false;
       const born = births.filter(b => (b.damNum === e.num) && new Date(b.date + 'T23:59') >= new Date(f.ts)); return born.length && born.reduce((s, b) => s + b.lambs.length, 0) < Number(f.value); });
     const todos = [
       [watch, 'Fylgjast með gangi aftur', 'warn', 'watch'],
       [missingLambs, 'Færri lömb en fóstur', 'bad', 'missing'],
       [kin, 'Skyldleikapörun skráð', 'bad', 'kin'],
+      [toCull, 'Merktar til förgunar', 'warn', 'cull'],
       [noTag, 'Án örmerkis', 'none', 'notag'],
     ].filter(([l]) => l.length);
     const todo = `<div class="hcard"><h3 style="margin-bottom:6px">Næst á dagskrá</h3><div class="todo">${todos.length
@@ -580,6 +598,11 @@
       const l = gone.filter(g => g.y === y).sort((p, q) => q.a.died.localeCompare(p.a.died));
       listDialog(`Ær sem féllu frá ${y} (${l.length})`, l.map(g => g.a), a => `${esc(a.afdrif)} ${esc(fmtIsDate(a.died))} · ${Number(a.died.slice(0, 4)) - Number(a.year)} vetra`);
     }));
+    const cullSub = a => { const e = cullBy.get(a.num); return e ? `${esc(e.value)} · ${esc(fmtDate(e.ts))}${a.status !== 'Lifandi' ? ' · ' + esc((a.afdrif || a.status).toLowerCase()) : ''}` : ''; };
+    el.querySelectorAll('[data-cullreason]').forEach(b => b.addEventListener('click', () => {
+      const l = culls.filter(e => cullReason(e.value) === b.dataset.cullreason).map(e => byNum.get(e.num)).filter(Boolean);
+      listDialog(`Förgun: ${b.dataset.cullreason} (${l.length})`, l, cullSub);
+    }));
 
     on('#farmName', 'click', () => { const v = prompt('Nafn bús eða hjarðar (aðeins í þessu tæki):', farm); if (v && v.trim()) { store.set('farmName', v.trim()); renderHome(); } });
     el.querySelectorAll('[data-go]').forEach(b => b.addEventListener('click', () => {
@@ -590,7 +613,8 @@
     const lists = { watch: ['Fylgjast með gangi aftur', watch, e => `fengin ${fmtIsDate(lastM.get(e.num).date)} · dagur ${daysSince(lastM.get(e.num).date)}`],
       missing: ['Færri lömb en fóstur', missingLambs, e => `${FETUS_TEXT(Number(lastFetus(e.num).value))}`],
       kin: ['Skyldleikapörun', kin.map(x => byNum.get(x.ewe)), e => esc(kinship(e, numOf(lastMating(e.num).ram)).join(', '))],
-      notag: ['Án örmerkis', noTag, () => ''] };
+      notag: ['Án örmerkis', noTag, () => ''],
+      cull: ['Merktar til förgunar', toCull, e => esc(lastCull(e.num).value)] };
     el.querySelectorAll('[data-todo]').forEach(b => b.addEventListener('click', () => { const [t, l, s] = lists[b.dataset.todo]; listDialog(t, l, s); }));
   }
 
@@ -625,6 +649,8 @@
         ${birthsSinceFetus.length && lambsBorn < lfN ? `<div class="watch">⚠ ${lambsBorn} af ${lfN} lömbum skráð – vantar lamb?</div>` : ''}
         ${birthsSinceFetus.length && lambsBorn >= lfN ? `<div class="okline">✓ ${lambsBorn} lömb fædd</div>` : ''}
       </div>` : '';
+    const lcull = a.status === 'Lifandi' ? lastCull(a.num) : null;
+    const cullInfo = lcull ? `<div class="notice warn"><strong>Merkt til förgunar:</strong> ${esc(cullReason(lcull.value))}${cullNote(lcull.value) ? ' – ' + esc(cullNote(lcull.value)) : ''} <span class="sub">(${esc(fmtDate(lcull.ts))})</span></div>` : '';
     const lmDays = lm ? daysSince(lm.date) : 0;
     const ramEwes = a.sex === 'Hrútur' ? live.filter(e => e.sex === 'Ær' && numOf((lastMating(e.num) || {}).ram) === a.num) : [];
     const fangInfo = lm ? `<div class="fanginfo">
@@ -636,6 +662,7 @@
     card.className = 'card';
     card.innerHTML = `
       ${fetusBar}
+      ${cullInfo}
       ${al.length ? `<div class="alertbar">${al.map(t => `<div>⚠ ${esc(t)}</div>`).join('')}</div>` : ''}
       ${dead ? `<div class="notice bad"><strong>${esc(a.afdrif || a.status)}</strong>${a.died ? ` ${esc(fmtIsDate(a.died))}${a.year ? ` (${Number(a.died.slice(0, 4)) - Number(a.year)} vetra)` : ''}` : ''}${a.note ? ' – ' + esc(a.note) : ''}</div>` : ''}
       ${a.status === 'Sæðingarhrútur' ? `<div class="notice">Sæðingarhrútur úr hrútaskrá · ${esc(a.horns || '')} · ${esc(a.note || '')}</div>` : ''}
@@ -665,7 +692,8 @@
         <button type="button" data-act="score">Holdastig</button>
         <button type="button" data-act="med">Lyfjagjöf</button>
         <button type="button" data-act="note">Athugasemd</button>
-        <button type="button" data-act="tree" class="secondary wide">Ættartré</button>
+        ${a.status === 'Lifandi' ? `<button type="button" data-act="cull" class="cullbtn">${lcull ? 'Breyta förgun' : 'Förgun'}</button>` : ''}
+        <button type="button" data-act="tree" class="secondary${a.status === 'Lifandi' ? '' : ' wide'}">Ættartré</button>
         <button type="button" data-act="alert" class="secondary wide">${al.length ? 'Breyta viðvörunum' : 'Bæta við viðvörun'}</button>
       </div>
       ${mine.length ? `<div class="recent"><h4>Síðustu atburðir</h4><ul class="list">${mine.map(e => `<li><span>${esc(typeLabel(e.type))}: <strong>${esc(e.value)}</strong></span><span class="sub">${fmtDT(e.ts)}${e.by && e.by !== userEmail ? ' · ' + esc(e.by.split('@')[0]) : ''}</span></li>`).join('')}</ul></div>` : ''}`;
@@ -726,11 +754,16 @@
   });
 
   // ---------- Atburðir og viðvaranir ----------
-  const TYPES = { weight: 'Þyngd (kg)', score: 'Holdastig', med: 'Lyfjagjöf', note: 'Athugasemd', fetus: 'Fósturtalning' };
+  const TYPES = { weight: 'Þyngd (kg)', score: 'Holdastig', med: 'Lyfjagjöf', note: 'Athugasemd', fetus: 'Fósturtalning', cull: 'Ástæða förgunar' };
   const FETUS_TEXT = n => ({ 0: 'Geld (engin fóstur)', 1: '1 fóstur', 2: '2 fóstur', 3: '3 fóstur', 4: '4 fóstur' }[n] || `${n} fóstur`);
   const lastFetus = num => events.filter(e => e.num === num && e.type === 'fetus').sort((a, b) => b.ts - a.ts)[0];
   let fetusMode = !!store.get('fetusMode', false); // talningarhamur í þessu tæki
   const typeLabel = t => TYPES[t] || t;
+  // Ástæða förgunar – sami listi og „Skrá ástæðu förgunar“ í Fjárvís. Vistað sem atburður af tegund 'cull'.
+  const CULL_REASONS = ['Elli', 'Fóðrunarvandamál', 'Fótavandamál', 'Almenn vanheilsa', 'Kviðslit', 'Bóglos', 'Fellt vegna arfgerðar', 'Annað'];
+  const cullReason = v => String(v || '').split(' – ')[0];
+  const cullNote = v => String(v || '').split(' – ').slice(1).join(' – ');
+  const lastCull = num => events.filter(e => e.num === num && e.type === 'cull').sort((a, b) => b.ts - a.ts)[0];
 
   async function action(act) {
     const a = current; if (!a) return;
@@ -743,6 +776,24 @@
       const v = await dialog(`Fósturtalning – ${label(a)}`, `<div class="chips fetuschips">${[0, 1, 2, 3, 4].map(n => `<button type="button" data-v="${n}" class="${lf && lf.value === String(n) ? 'on' : ''}">${n === 0 ? 'Geld' : n}</button>`).join('')}</div><input name="v" type="hidden" value="${lf ? esc(lf.value) : ''}">`, true);
       if (v == null || v === '') return;
       ops.addEvent(a, 'fetus', v);
+      show(a, { quiet: true });
+      return;
+    }
+    if (act === 'cull') {
+      const lc = lastCull(a.num);
+      const cur = lc ? cullReason(lc.value) : '';
+      const p = dialog(`Förgun – ${label(a)}`, `<div class="lbl">Ástæða förgunar (sami listi og í Fjárvís)</div>
+        <div class="chips cullchips">${CULL_REASONS.map(r => `<button type="button" data-v="${esc(r)}" class="${cur === r ? 'on' : ''}">${esc(r)}</button>`).join('')}</div>
+        <input name="v" type="hidden" value="${esc(cur)}">
+        <label class="fl">Nánar (valfrjálst)<input name="note" placeholder="t.d. tannlaus, júgurgalli" value="${esc(lc ? cullNote(lc.value) : '')}"></label>
+        ${lc ? '<button type="button" class="secondary" id="cullUndo">Hætta við förgun</button>' : ''}`, true);
+      on('#cullUndo', 'click', () => { $('#dlgBody [name=v]').value = '__undo'; $('#dlg').close('ok'); });
+      const v = await p;
+      const note = ($('#dlgBody [name=note]') || {}).value || '';
+      if (v === '__undo') { if (lc) ops.delEvent(lc.id); show(a, { quiet: true }); return; }
+      if (v == null || v === '') return;
+      if (lc) ops.delEvent(lc.id); // ein ástæða í gildi á hverjum grip
+      ops.addEvent(a, 'cull', note.trim() ? `${v} – ${note.trim()}` : v);
       show(a, { quiet: true });
       return;
     }

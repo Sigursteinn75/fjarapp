@@ -329,3 +329,18 @@ dialog.peddlg .dlgbtns button[value=cancel] { display: none; }
 .ybtn:active { background: var(--ok-soft); }
 .mbar { height: 12px; border-radius: 5px; background: var(--none-soft); overflow: hidden; }
 .mbar > div { height: 100%; background: var(--accent); opacity: .8; border-radius: 5px; }
+/* Förgun */
+.notice.warn { background: var(--warn-soft); }
+.cullbtn { background: #8a5a2f; }
+.cullchips button { padding: 10px 12px; font-size: 14px; }
+details.fates { margin-top: 10px; }
+details.fates summary { font-size: 13px; color: var(--accent); font-weight: 600; cursor: pointer; padding: 4px 0; }
+.ftable td:first-child { display: flex; align-items: center; gap: 6px; }
+.ftable td i { display: inline-block; width: 9px; height: 9px; border-radius: 2px; flex: none; }
+.ftable tr:first-child td { font-weight: 400; }
+.cullbars { display: grid; gap: 4px; }
+.cbar { display: grid; grid-template-columns: 120px 1fr 28px; align-items: center; gap: 8px; width: 100%; background: transparent; border: 0; padding: 3px 0;
+  color: var(--ink); font: inherit; font-size: 13px; text-align: left; box-shadow: none; cursor: pointer; }
+.cbar > div { height: 12px; border-radius: 5px; background: var(--none-soft); overflow: hidden; }
+.cbar > div > div { height: 100%; background: #8a5a2f; border-radius: 5px; }
+.cbar b { text-align: right; font-variant-numeric: tabular-nums; }
