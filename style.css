@@ -344,3 +344,9 @@ details.fates summary { font-size: 13px; color: var(--accent); font-weight: 600;
 .cbar > div { height: 12px; border-radius: 5px; background: var(--none-soft); overflow: hidden; }
 .cbar > div > div { height: 100%; background: #8a5a2f; border-radius: 5px; }
 .cbar b { text-align: right; font-variant-numeric: tabular-nums; }
+/* Slátrun */
+.sltable td:first-child { max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sltable tr[data-slnum] { cursor: pointer; }
+.sltable tr[data-slnum] td:first-child { color: var(--accent); }
+.sltable tr:first-child td { font-weight: 400; }
+.recent .ytable { margin-top: 4px; }

@@ -20,7 +20,7 @@
   // ---------- Hjálparföll ----------
   const $ = s => document.querySelector(s);
   const on = (s, ev, fn) => { const el = document.querySelector(s); if (el) el.addEventListener(ev, fn); else console.warn('Vantar ' + s); };
-  const APP_VERSION = '2026-11-28d';
+  const APP_VERSION = '2026-11-28e';
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const p2 = n => String(n).padStart(2, '0');
   const fmtTime = ts => { const d = new Date(ts); return `${p2(d.getHours())}:${p2(d.getMinutes())}`; };
@@ -30,6 +30,12 @@
   const fmtIsDate = s => s ? `${s.slice(8, 10)}.${s.slice(5, 7)}.${s.slice(0, 4)}` : '';
   const normEid = s => String(s || '').replace(/\D/g, '');
   const label = a => a ? `${a.num}${a.name ? ' ' + a.name : ''}` : '';
+  // EUROP-gerð og fituflokkur í Fjárvís eru tölur á kvarðanum 2,5,8,11,14 (P/O/R/U/E og 1–5). Meðaltal → bókstafur með +/−.
+  const scaleLabel = (v, labels) => { if (v == null || isNaN(v)) return '–'; const i = Math.max(0, Math.min(4, Math.round((v - 2) / 3))); const d = v - (2 + 3 * i); return labels[i] + (d > 0.5 ? '+' : d < -0.5 ? '−' : ''); };
+  const gerdTxt = v => scaleLabel(v, ['P', 'O', 'R', 'U', 'E']);
+  const fitaTxt = v => scaleLabel(v, ['1', '2', '3', '4', '5']);
+  const avgOf = (l, k) => { const v = l.map(x => x[k]).filter(x => x != null && !isNaN(x)); return v.length ? v.reduce((s, x) => s + x, 0) / v.length : null; };
+  const kgTxt = v => v == null ? '–' : v.toFixed(1).replace('.', ',');
   const OTHER_FARM = 'Annað bú';   // forfeður frá öðrum búum / sæðingastöðvum (úr ættartrjám Fjárvís)
   const NOT_DEAD = ['Lifandi', 'Lamb', 'Sæðingarhrútur', OTHER_FARM];
   const age = a => a.isLamb && a.birth
@@ -61,6 +67,7 @@
   let matings = [];        // [ { id, ts, ewe, ram, date, method, note, by } ]  (fang)
   let aiRams = [];         // sæðingarhrútar: [ { num, name, group, region, geno, prp, isNew } ]
   let aiAnimals = [];      // sömu hrútar á sama formi og gripir (til leitar, fangs og útreikninga)
+  let slaughter = [];      // sláturgögn úr Fjárvís (tafla slatrun): [ { ar, tegund, gripur, kyn, fadir, modir, date, kg, gerd, fita } ]
   const byEid = new Map(), byNum = new Map();
   let live = [];
 
@@ -192,6 +199,12 @@
     const sr = await sb.from('saedingarhrutar').select('*').eq('virkur', true).order('num');
     aiRams = sr.error ? [] : sr.data.map(r => ({ num: r.num, name: r.nafn, group: r.hornalag || '', region: r.stod || '', geno: r.arfgerd || '', prp: r.prp || '', isNew: !!r.nyr }));
     if (sr.error) console.warn('saedingarhrutar:', sr.error.message);
+    // Sláturgögn: sér tafla; ef hún er ekki til heldur appið áfram án þeirra.
+    try {
+      slaughter = (await all(() => sb.from('slatrun').select('id,ar,tegund,gripur,kyn,fadir,modir,dagsetning,fallthungi,vodvi_nr,fita_nr').order('id')))
+        .map(r => ({ ar: r.ar, tegund: r.tegund, gripur: r.gripur || '', kyn: r.kyn, fadir: r.fadir || '', modir: r.modir || '', date: r.dagsetning || '',
+          kg: r.fallthungi == null ? null : Number(r.fallthungi), gerd: r.vodvi_nr == null ? null : Number(r.vodvi_nr), fita: r.fita_nr == null ? null : Number(r.fita_nr) }));
+    } catch (e) { console.warn('slatrun:', e.message); slaughter = []; }
     const [gr, vi, at, bu, ta, fa] = await Promise.all([
       all(() => sb.from('gripir').select('*').order('num')),
       q(sb.from('vidvaranir').select('num,texti').eq('eytt', false)),
@@ -547,6 +560,35 @@
         return `<button type="button" class="yrow ybtn" data-endyear="${y}"><span class="yy">${y}</span><div class="mbar"><div style="width:${Math.min(100, m2 / 10 * 100)}%"></div></div><span class="yp"><b>${f1(m2)}</b><span class="lbl"> · ${l.length}</span></span></button>`; }).join('')}</div>
     </div>` : '';
 
+    // Slátrun: lömb eftir árum, bestu hrútar (afkvæmi) og afurðahæstu ær síðasta hausts
+    const slLambs = slaughter.filter(s => s.tegund === 'lamb' && s.kg != null);
+    const slYears = [...new Set(slLambs.map(s => s.ar))].sort((a, b) => b - a);
+    const slY = slYears[0];
+    const inY = y => slLambs.filter(s => s.ar === y);
+    const cur = slY ? inY(slY) : [], prev = slYears[1] ? inY(slYears[1]) : [];
+    const dKg = cur.length && prev.length ? avgOf(cur, 'kg') - avgOf(prev, 'kg') : null;
+    const groupBy = (l, k) => { const m = new Map(); for (const s of l) { const key = numOf(s[k]); if (!key) continue; if (!m.has(key)) m.set(key, { label: s[k], l: [] }); m.get(key).l.push(s); } return [...m.values()]; };
+    const topRams = groupBy(cur, 'fadir').filter(g => g.l.length >= 4)
+      .sort((p, q) => (avgOf(q.l, 'gerd') - avgOf(p.l, 'gerd')) || (avgOf(q.l, 'kg') - avgOf(p.l, 'kg'))).slice(0, 5);
+    const topEwes = groupBy(cur, 'modir').map(g => ({ ...g, sum: g.l.reduce((t, s) => t + s.kg, 0) })).sort((p, q) => q.sum - p.sum).slice(0, 5);
+    const slRow = (g, cells) => { const n = numOf(g.label); return `<tr${byNum.has(n) ? ` data-slnum="${esc(n)}"` : ''}><td>${esc(g.label)}</td>${cells}</tr>`; };
+    const slaughterCard = slY ? `<div class="hcard" id="slaughterCard"><div class="hrow"><h3>Slátrun haustið ${slY}</h3>${dKg != null ? `<span class="cnt ${dKg >= 0 ? 'ok' : 'bad'}">${dKg >= 0 ? '+' : ''}${kgTxt(dKg)} kg</span>` : ''}</div>
+      <div class="kpis">
+        <div><b>${cur.length}</b><span class="lbl">lömb slátrað</span></div>
+        <div><b>${kgTxt(avgOf(cur, 'kg'))}</b><span class="lbl">kg meðalfallþungi</span></div>
+        <div><b>${gerdTxt(avgOf(cur, 'gerd'))} · ${fitaTxt(avgOf(cur, 'fita'))}</b><span class="lbl">gerð · fita (meðaltal)</span></div>
+      </div>
+      <div class="lbl" style="margin:12px 0 4px">Eftir árum (lömb)</div>
+      <table class="ytable"><thead><tr><th>Ár</th><th>Lömb</th><th>Fallþ.</th><th>Gerð</th><th>Fita</th></tr></thead><tbody>
+        ${slYears.slice(0, 8).map(y => { const l = inY(y); return `<tr><td>${y}</td><td>${l.length}</td><td>${kgTxt(avgOf(l, 'kg'))}</td><td>${gerdTxt(avgOf(l, 'gerd'))}</td><td>${fitaTxt(avgOf(l, 'fita'))}</td></tr>`; }).join('')}</tbody></table>
+      ${topRams.length ? `<div class="lbl" style="margin:12px 0 4px">Hrútar – sláturlömb ${slY} (4+ lömb, bestu gerð efst)</div>
+        <table class="ytable sltable"><thead><tr><th>Faðir</th><th>Lömb</th><th>Fallþ.</th><th>Gerð</th></tr></thead><tbody>
+        ${topRams.map(g => slRow(g, `<td>${g.l.length}</td><td>${kgTxt(avgOf(g.l, 'kg'))}</td><td>${gerdTxt(avgOf(g.l, 'gerd'))}</td>`)).join('')}</tbody></table>` : ''}
+      ${topEwes.length ? `<div class="lbl" style="margin:12px 0 4px">Afurðahæstu ærnar ${slY} (samtals fallþungi lamba)</div>
+        <table class="ytable sltable"><thead><tr><th>Móðir</th><th>Lömb</th><th>Samtals</th><th>Gerð</th></tr></thead><tbody>
+        ${topEwes.map(g => slRow(g, `<td>${g.l.length}</td><td>${kgTxt(g.sum)}</td><td>${gerdTxt(avgOf(g.l, 'gerd'))}</td>`)).join('')}</tbody></table>` : ''}
+    </div>` : '';
+
     // Reitir
     const sc = Object.keys(session.scanned).length;
     const tiles = `<div class="tiles">
@@ -592,7 +634,8 @@
         <div class="counts"><div><div class="big">${live.length}</div><div class="sub2">lifandi gripir</div></div>
           <div class="mini"><div><b>${ewes.length}</b><span class="sub2">ær</span></div><div><b>${rams.length}</b><span class="sub2">hrútar</span></div>${lambsYear ? `<div><b>${lambsYear}</b><span class="sub2">fædd ${now.getFullYear()}</span></div>` : ''}${others ? `<div><b>${others}</b><span class="sub2">annað</span></div>` : ''}</div></div>
       </div>
-      <div class="hgrid">${season}${riða}${tiles}${todo}${compare}${ending}${feedHtml}</div>`;
+      <div class="hgrid">${season}${riða}${tiles}${todo}${compare}${slaughterCard}${ending}${feedHtml}</div>`;
+    el.querySelectorAll('[data-slnum]').forEach(tr => tr.addEventListener('click', () => { const a = byNum.get(tr.dataset.slnum); if (a) { showTab('scan'); show(a, { quiet: true }); } }));
     el.querySelectorAll('[data-endyear]').forEach(b => b.addEventListener('click', () => {
       const y = Number(b.dataset.endyear);
       const l = gone.filter(g => g.y === y).sort((p, q) => q.a.died.localeCompare(p.a.died));
@@ -649,6 +692,14 @@
         ${birthsSinceFetus.length && lambsBorn < lfN ? `<div class="watch">⚠ ${lambsBorn} af ${lfN} lömbum skráð – vantar lamb?</div>` : ''}
         ${birthsSinceFetus.length && lambsBorn >= lfN ? `<div class="okline">✓ ${lambsBorn} lömb fædd</div>` : ''}
       </div>` : '';
+    // Afurðir: sláturlömb undan grip (móðir eða faðir), eftir árum
+    const parentKey = a.sex === 'Ær' ? 'modir' : (a.sex === 'Hrútur' || a.status === 'Sæðingarhrútur') ? 'fadir' : '';
+    const offL = parentKey ? slaughter.filter(s => s.tegund === 'lamb' && numOf(s[parentKey]) === a.num && s.kg != null) : [];
+    const offYears = [...new Set(offL.map(s => s.ar))].sort((x, y) => y - x);
+    const prodInfo = offL.length ? `<div class="recent"><h4>Sláturlömb ${parentKey === 'modir' ? 'undan henni' : 'undan honum'}</h4>
+      <table class="ytable"><thead><tr><th>Ár</th><th>Lömb</th><th>${parentKey === 'modir' ? 'Samtals' : 'Fallþ.'}</th><th>Gerð</th><th>Fita</th></tr></thead><tbody>
+      ${offYears.slice(0, 6).map(y => { const l = offL.filter(s => s.ar === y); return `<tr><td>${y}</td><td>${l.length}</td><td>${kgTxt(parentKey === 'modir' ? l.reduce((t, s) => t + s.kg, 0) : avgOf(l, 'kg'))}</td><td>${gerdTxt(avgOf(l, 'gerd'))}</td><td>${fitaTxt(avgOf(l, 'fita'))}</td></tr>`; }).join('')}
+      </tbody></table>${offYears.length > 1 ? `<div class="sub">Alls ${offL.length} lömb · meðalfallþungi ${kgTxt(avgOf(offL, 'kg'))} kg · gerð ${gerdTxt(avgOf(offL, 'gerd'))}</div>` : ''}</div>` : '';
     const lcull = a.status === 'Lifandi' ? lastCull(a.num) : null;
     const cullInfo = lcull ? `<div class="notice warn"><strong>Merkt til förgunar:</strong> ${esc(cullReason(lcull.value))}${cullNote(lcull.value) ? ' – ' + esc(cullNote(lcull.value)) : ''} <span class="sub">(${esc(fmtDate(lcull.ts))})</span></div>` : '';
     const lmDays = lm ? daysSince(lm.date) : 0;
@@ -683,6 +734,7 @@
       </dl>
       ${fangInfo}
       ${fetusInfo}
+      ${prodInfo}
       ${ramEwes.length ? `<div class="fanginfo"><strong>${ramEwes.length} ær fengnar</strong> af þessum hrút á fengitímanum.</div>` : ''}
       ${myBirths.length ? `<div class="recent"><h4>Burður skráður</h4><ul class="list">${myBirths.map(b => `<li><span>${esc(fmtIsDate(b.date))} · ${b.lambs.length} ${b.lambs.length === 1 ? 'lamb' : 'lömb'}<div class="sub">${b.lambs.map(l => esc(`${l.sex === 'H' ? 'hrútur' : 'gimbur'} ${l.num || '(ónúmerað)'}`)).join(' · ')}</div></span></li>`).join('')}</ul></div>` : ''}
       <div class="actions">
