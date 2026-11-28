@@ -6,9 +6,9 @@
   <meta name="theme-color" content="#1f3a2b">
   <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
   <title>Fjárapp</title>
-  <link rel="stylesheet" href="style.css?v=2026-11-28q">
+  <link rel="stylesheet" href="style.css?v=2026-11-28r">
 </head>
-<body data-version="2026-11-28q">
+<body data-version="2026-11-28r">
   <header class="topbar">
     <div class="brand">Fjárapp</div>
     <button id="btConnect" class="bt" type="button">
@@ -54,11 +54,12 @@
         <select id="herdGeno" aria-label="Riðuarfgerð"><option value="">Öll flögg</option><option value="rr">RR</option><option value="r">Eitt ARR</option><option value="t">T137</option><option value="other">Önnur (N/C/H)</option><option value="wild">Villigerð</option><option value="v">V136</option><option value="none">Óþekkt</option></select>
         <select id="herdLambs" aria-label="Fjöldi lamba"><option value="">Öll lambafjöldi</option><option value="0-0">Engin lömb</option><option value="1-4">1–4 lömb</option><option value="5-9">5–9 lömb</option><option value="10-">10 eða fleiri</option><option value="dead">Með dauð lömb</option><option value="nodead">Engin dauð lömb</option></select>
         <select id="herdKg" aria-label="Meðalfallþungi"><option value="">Allur fallþungi</option><option value="-17">Undir 17 kg</option><option value="17-19">17–19 kg</option><option value="19-21">19–21 kg</option><option value="21-">21 kg eða meira</option></select>
+        <select id="herdBlup" aria-label="Kynbótamat"><option value="">Allt kynbótamat</option><option value="110-">110 eða hærra</option><option value="105-110">105–109</option><option value="100-105">100–104</option><option value="-100">Undir 100</option><option value="none">Ekkert mat</option></select>
       </div>
       <div class="herdwrap"><table class="herdtable"><thead><tr>
-        <th data-sort="num">Gripur</th><th data-sort="geno">Flögg</th><th data-sort="sire">Faðir</th><th data-sort="dam">Móðir</th><th data-sort="lambs" title="Lömb undan grip: líflömb + sláturlömb + dauð">Lömb</th><th data-sort="kg" title="Meðalfallþungi sláturlamba undan grip (kg) og gerð">Fallþ.</th><th data-sort="year">Ár</th>
+        <th data-sort="num">Gripur</th><th data-sort="geno">Flögg</th><th data-sort="sire">Faðir</th><th data-sort="dam">Móðir</th><th data-sort="lambs" title="Lömb undan grip: líflömb + sláturlömb + dauð">Lömb</th><th data-sort="kg" title="Meðalfallþungi sláturlamba undan grip (kg) og gerð">Fallþ.</th><th data-sort="blup" title="Kynbótamat úr Fjárvís: heildareinkunn og frjósemi">Kynb.</th>
       </tr></thead><tbody id="herdBody"></tbody></table></div>
-      <p class="herdlegend">Lömb = líflömb + sláturlömb + dauð († = dauð) · Fallþ. = meðalfallþungi sláturlamba (kg), gerð · fjöldi. Ýttu á fyrirsögn til að raða.</p>
+      <p class="herdlegend">Lömb = líflömb + sláturlömb + dauð († = dauð) · Fallþ. = meðalfallþungi sláturlamba (kg), gerð · fjöldi. Kynb. = heildareinkunn kynbótamats (frj = frjósemi). Ýttu á fyrirsögn til að raða.</p>
     </section>
 
     <!-- Talning -->
@@ -154,6 +155,6 @@
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
   <script src="data.js"></script>
-  <script src="app.js?v=2026-11-28q"></script>
+  <script src="app.js?v=2026-11-28r"></script>
 </body>
 </html>

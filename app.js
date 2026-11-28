@@ -20,7 +20,7 @@
   // ---------- Hjálparföll ----------
   const $ = s => document.querySelector(s);
   const on = (s, ev, fn) => { const el = document.querySelector(s); if (el) el.addEventListener(ev, fn); else console.warn('Vantar ' + s); };
-  const APP_VERSION = '2026-11-28q';
+  const APP_VERSION = '2026-11-28r';
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const p2 = n => String(n).padStart(2, '0');
   const fmtTime = ts => { const d = new Date(ts); return `${p2(d.getHours())}:${p2(d.getMinutes())}`; };
@@ -88,6 +88,21 @@
   let aiAnimals = [];      // sömu hrútar á sama formi og gripir (til leitar, fangs og útreikninga)
   let slaughter = [];      // sláturgögn úr Fjárvís (tafla slatrun): [ { ar, tegund, gripur, kyn, fadir, modir, date, kg, gerd, fita } ]
   let lambDeaths = [];     // lömb sem drápust / vantar (tafla lamba_afdrif): [ { ar, gripur, fadir, modir, date, afdrif } ]
+  // Kynbótamat (BLUP) úr Fjárvís (tafla kynbotamat). Valnúmer endurtaka sig milli búa, svo parað er fyrst eftir
+  // Fjárvís-auðkenni (gripir.fjarvis_id = GRIPUR_NUMER), síðan eftir valnúmeri innan búsins, síðast í hrútalistanum.
+  const BL = { byId: new Map(), farm: new Map(), rams: new Map(), updated: '' };
+  const HOME_FARM_ID = '1519181';
+  const ramBlup = (num, a) => { const l = BL.rams.get(num); if (!l) return null; if (l.length === 1) return l[0];
+    return (a && a.farm && l.find(r => (r.stadsetning || '').includes(a.farm))) || l.find(r => /Sæðinga/.test(r.hrutur_tegund || '')) || l[0]; };
+  function blupOf(a) {
+    if (!a || !a.num) return null;
+    const f = a.fid && BL.byId.get(Number(a.fid)); if (f) return f;
+    if (a.status === OTHER_FARM || a.status === 'Sæðingarhrútur') return ramBlup(a.num, a);
+    if (BL.farm.has(a.num)) return BL.farm.get(a.num);
+    const r = ramBlup(a.num, a); return r && (r.stadsetning || '').includes(HOME_FARM_ID) ? r : null;
+  }
+  const blCls = v => v == null ? '' : v >= 110 ? 'b3' : v >= 105 ? 'b2' : v >= 95 ? 'b1' : 'b0';
+  const fmtB = v => v == null ? '–' : String(Math.round(v));
   const byEid = new Map(), byNum = new Map();
   let live = [];
 
@@ -229,6 +244,18 @@
       lambDeaths = (await all(() => sb.from('lamba_afdrif').select('id,ar,gripur,fadir,modir,dagsetning,afdrif').order('id')))
         .map(r => ({ ar: r.ar, gripur: r.gripur || '', fadir: r.fadir || '', modir: r.modir || '', date: r.dagsetning || '', afdrif: r.afdrif || '' }));
     } catch (e) { console.warn('lamba_afdrif:', e.message); lambDeaths = []; }
+    BL.byId.clear(); BL.farm.clear(); BL.rams.clear(); BL.updated = '';
+    try {
+      const kb = await all(() => sb.from('kynbotamat').select('id,num,gripur,kyn,stada,heild,skrokk,gerd,omvodvi,fita,omfita,frjosemi,mjolk,fallth_b,fallth_m,riduonaemi,stadsetning,hrutur_tegund,uppruni,uppfaert')
+        .neq('num', '').order('id'));
+      for (const r of kb) {
+        for (const k of ['heild', 'skrokk']) if (r[k] != null) r[k] = Number(r[k]);
+        BL.byId.set(Number(r.id), r);
+        if (r.uppruni === 'bu') BL.farm.set(r.num, r);
+        else { if (!BL.rams.has(r.num)) BL.rams.set(r.num, []); BL.rams.get(r.num).push(r); }
+        if (r.uppfaert > BL.updated) BL.updated = r.uppfaert;
+      }
+    } catch (e) { console.warn('kynbotamat:', e.message); }
     const [gr, vi, at, bu, ta, fa] = await Promise.all([
       all(() => sb.from('gripir').select('*').order('num')),
       q(sb.from('vidvaranir').select('num,texti').eq('eytt', false)),
@@ -375,8 +402,8 @@
   }
 
   // ---------- Gripalisti (eins og Gripaleit í Fjárvís) ----------
-  const herdView = { q: '', status: 'live', sex: '', year: '', geno: '', lambs: '', kg: '', sort: 'num', dir: 1 };
-  const HERD_RESET = { q: '', status: 'live', sex: '', year: '', geno: '', lambs: '', kg: '' };
+  const herdView = { q: '', status: 'live', sex: '', year: '', geno: '', lambs: '', kg: '', blup: '', sort: 'num', dir: 1 };
+  const HERD_RESET = { q: '', status: 'live', sex: '', year: '', geno: '', lambs: '', kg: '', blup: '' };
   // "a-b", "a-" eða "-b" → bil (b ekki með fyrir kg, með fyrir fjölda)
   const inRange = (v, spec, inclusiveTop) => { const [lo, hi] = spec.split('-'); return (lo === '' || v >= Number(lo)) && (hi === '' || hi === undefined || (inclusiveTop ? v <= Number(hi) : v < Number(hi))); };
   const GENO_ORDER = { rr: 0, r: 1, t: 2, other: 3, wild: 4, none: 5 };
@@ -393,7 +420,8 @@
     ys.innerHTML = '<option value="">Öll ár</option>' + years.map(y => `<option value="${esc(y)}">${esc(y)}</option>`).join('');
     ys.value = keepY;
     $('#herdQ').value = herdView.q; $('#herdStatus').value = herdView.status; $('#herdSex').value = herdView.sex; $('#herdGeno').value = herdView.geno;
-    $('#herdLambs').value = herdView.lambs; $('#herdKg').value = herdView.kg;
+    $('#herdLambs').value = herdView.lambs; $('#herdKg').value = herdView.kg; $('#herdBlup').value = herdView.blup;
+    const hOf = a => (blupOf(a) || {}).heild ?? null;
     // Fjöldi lamba undan hverjum grip (móðir eða faðir): líflömb + sláturlömb + dauð lömb
     const LC = new Map(); const lc = n => { if (!LC.has(n)) LC.set(n, { tot: 0, dead: 0, kgS: 0, kgN: 0, gS: 0, gN: 0 }); return LC.get(n); };
     const addL = (ref, dead, s) => { const n = numOf(ref); if (!n) return; const o = lc(n); o.tot++; if (dead) o.dead++;
@@ -411,9 +439,10 @@
       (!herdView.geno || genoKey(a.geno) === herdView.geno) &&
       (!q || `${a.num} ${a.name} ${a.sire} ${a.dam}`.toLowerCase().includes(q)) &&
       (!herdView.lambs || (herdView.lambs === 'dead' ? lambsOf(a).dead > 0 : herdView.lambs === 'nodead' ? lambsOf(a).tot > 0 && !lambsOf(a).dead : inRange(lambsOf(a).tot, herdView.lambs, true))) &&
-      (!herdView.kg || (kgOf(a) != null && inRange(kgOf(a), herdView.kg, false))));
+      (!herdView.kg || (kgOf(a) != null && inRange(kgOf(a), herdView.kg, false))) &&
+      (!herdView.blup || (herdView.blup === 'none' ? hOf(a) == null : hOf(a) != null && inRange(hOf(a), herdView.blup, false))));
     const k = herdView.sort, d = herdView.dir;
-    const val = a => k === 'geno' ? (genoKey(a.geno) === 'v' ? 6 : GENO_ORDER[genoClass(a.geno)] ?? 9) : k === 'year' ? Number(a.year) || 0 : k === 'lambs' ? lambsOf(a).tot : k === 'kg' ? (kgOf(a) ?? -1) : String(a[k] || '');
+    const val = a => k === 'geno' ? (genoKey(a.geno) === 'v' ? 6 : GENO_ORDER[genoClass(a.geno)] ?? 9) : k === 'year' ? Number(a.year) || 0 : k === 'lambs' ? lambsOf(a).tot : k === 'kg' ? (kgOf(a) ?? -1) : k === 'blup' ? (hOf(a) ?? -1) : String(a[k] || '');
     rows.sort((x, y) => { const p = val(x), r = val(y); return (p < r ? -1 : p > r ? 1 : 0) * d || x.num.localeCompare(y.num); });
     document.querySelectorAll('.herdtable th').forEach(th => { th.classList.toggle('sorted', th.dataset.sort === k); th.dataset.dir = th.dataset.sort === k ? (d > 0 ? '↑' : '↓') : ''; });
     $('#herdCount').textContent = `${rows.length} gripir`;
@@ -425,15 +454,15 @@
       <td>${pl(a.sire)}</td><td>${pl(a.dam)}</td>
       <td class="lc">${(o => o.tot ? `<span class="hn">${o.tot}</span>${o.dead ? `<span class="hs dead" title="${o.dead} dauð">† ${o.dead}</span>` : ''}` : '–')(lambsOf(a))}</td>
       <td class="lc">${(o => o.kgN ? `<span class="hn">${kgTxt(o.kgS / o.kgN)}</span><span class="hs">${o.gN ? gerdTxt(o.gS / o.gN) : ''} · ${o.kgN}</span>` : '–')(lambsOf(a))}</td>
-      <td>${esc(a.year || '–')}</td></tr>`).join('') || '<tr><td colspan="7" class="hint">Enginn gripur passar við síurnar.</td></tr>';
+      <td class="lc">${(b => b && b.heild != null ? `<span class="hn blv ${blCls(b.heild)}">${fmtB(b.heild)}</span><span class="hs">${b.frjosemi != null ? 'frj ' + fmtB(b.frjosemi) : ''}</span>` : '–')(blupOf(a))}</td></tr>`).join('') || '<tr><td colspan="7" class="hint">Enginn gripur passar við síurnar.</td></tr>';
   }
   on('#herdBody', 'click', e => { const tr = e.target.closest('tr[data-num]'); if (!tr) return; const a = byNum.get(tr.dataset.num); if (a) { showTab('scan'); show(a, { quiet: true }); } });
   document.querySelectorAll('.herdtable th[data-sort]').forEach(th => th.addEventListener('click', () => {
-    if (herdView.sort === th.dataset.sort) herdView.dir *= -1; else { herdView.sort = th.dataset.sort; herdView.dir = ['year', 'lambs', 'kg'].includes(th.dataset.sort) ? -1 : 1; }
+    if (herdView.sort === th.dataset.sort) herdView.dir *= -1; else { herdView.sort = th.dataset.sort; herdView.dir = ['year', 'lambs', 'kg', 'blup'].includes(th.dataset.sort) ? -1 : 1; }
     renderHerd();
   }));
   on('#herdQ', 'input', debounce(e => { herdView.q = e.target.value; renderHerd(); }, 200));
-  [['#herdStatus', 'status'], ['#herdSex', 'sex'], ['#herdYear', 'year'], ['#herdGeno', 'geno'], ['#herdLambs', 'lambs'], ['#herdKg', 'kg']].forEach(([s, k]) => on(s, 'change', e => { herdView[k] = e.target.value; renderHerd(); }));
+  [['#herdStatus', 'status'], ['#herdSex', 'sex'], ['#herdYear', 'year'], ['#herdGeno', 'geno'], ['#herdLambs', 'lambs'], ['#herdKg', 'kg'], ['#herdBlup', 'blup']].forEach(([s, k]) => on(s, 'change', e => { herdView[k] = e.target.value; renderHerd(); }));
   on('#herdReset', 'click', () => { Object.assign(herdView, HERD_RESET); renderHerd(); });
 
   // ---------- Upphafssíða ----------
@@ -880,7 +909,25 @@
       ${kept.length ? `<div class="kchips">${kept.sort((p, q) => keptYear(q) - keptYear(p) || q.num.localeCompare(p.num)).slice(0, 30).map(keptChip).join('')}${kept.length > 30 ? `<span class="sub">+${kept.length - 30} fleiri</span>` : ''}</div>` : ''}</div>` : '';
     // Faðir/móðir sem hlekkur ef gripurinn er í gögnunum
     const parentLink = ref => { const n = numOf(ref); const p = n ? byNum.get(n) : null;
-      return p ? `<button type="button" class="plink" data-num="${esc(n)}">${esc(ref)} ›</button>` : esc(ref || '–'); };
+      const pb = p ? blupOf(p) : n ? ramBlup(n) : null;
+      const badge = pb && pb.heild != null ? ` <span class="blb ${blCls(pb.heild)}" title="Kynbótamat (heildareinkunn)">${fmtB(pb.heild)}</span>` : '';
+      return p ? `<button type="button" class="plink" data-num="${esc(n)}">${esc(ref)} ›</button>${badge}` : esc(ref || '–') + badge; };
+    // Kynbótamat (BLUP) úr Fjárvís
+    const bl = blupOf(a);
+    const blupInfo = bl ? (() => {
+      const isOwnLive = a.status === 'Lifandi' && (a.sex === 'Ær' || a.sex === 'Hrútur');
+      const peers = isOwnLive ? live.filter(x => x.sex === a.sex).map(x => (blupOf(x) || {}).heild).filter(v => v != null).sort((p, q) => q - p) : [];
+      const rank = isOwnLive && bl.heild != null ? peers.indexOf(bl.heild) + 1 : 0;
+      const mean = peers.length ? peers.reduce((s, v) => s + v, 0) / peers.length : null;
+      const T = [['Skrokkgæði', 'skrokk'], ['Gerð', 'gerd'], ['Fita', 'fita'], ['Ómvöðvi', 'omvodvi'], ['Ómfita', 'omfita'], ['Frjósemi', 'frjosemi'],
+        ['Mjólkurlagni', 'mjolk'], ['Fallþungi', 'fallth_b'], ['Fallþ. móður', 'fallth_m'], ['Riðuþol', 'riduonaemi']];
+      const where = [(bl.stadsetning || '').includes(HOME_FARM_ID) ? '' : (bl.stadsetning || '').replace(/^\d+\s*/, ''), bl.hrutur_tegund || ''].filter(Boolean).join(' · ');
+      return `<div class="blup">
+        <div class="blhead"><div class="blbig ${blCls(bl.heild)}">${fmtB(bl.heild)}</div>
+          <div><strong>Kynbótamat</strong><small>${rank ? `${rank}. sæti af ${peers.length} lifandi ${a.sex === 'Ær' ? 'ám' : 'hrútum'} · meðaltal ${fmtB(mean)}` : 'Heildareinkunn'}${where ? ' · ' + esc(where) : ''}</small></div></div>
+        <div class="blgrid">${T.filter(([, k]) => bl[k] != null).map(([l, k]) => `<div class="${blCls(bl[k])}"><span>${l}</span><b>${fmtB(bl[k])}</b></div>`).join('')}</div>
+        <div class="sub">Úr Fjárvís${BL.updated ? ' ' + esc(fmtIsDate(BL.updated.slice(0, 10))) : ''}. 100 = meðaltal stofnsins, hærra er betra.</div></div>`;
+    })() : '';
     const lcull = a.status === 'Lifandi' ? lastCull(a.num) : null;
     const cullInfo = lcull ? `<div class="notice warn"><strong>Merkt til förgunar:</strong> ${esc(cullReason(lcull.value))}${cullNote(lcull.value) ? ' – ' + esc(cullNote(lcull.value)) : ''} <span class="sub">(${esc(fmtDate(lcull.ts))})</span></div>` : '';
     const lmDays = lm ? daysSince(lm.date) : 0;
@@ -890,6 +937,7 @@
         <div>Áætlaður burður: <strong>${esc(fmtIsDate(addDays(lm.date, GESTATION)))}</strong> (eftir ${Math.max(0, GESTATION - lmDays)} daga)</div>
         ${lmDays >= 14 && lmDays <= 21 ? '<div class="watch">Fylgstu með hvort hún gangi aftur (dagur ' + lmDays + ' eftir fang).</div>' : ''}
         ${byNum.get(numOf(lm.ram)) ? `<div class="sub">Líkleg lömb: ${esc(offspringText(offspring(a.geno, byNum.get(numOf(lm.ram)).geno)))}</div>` : ''}
+        ${(rb => bl && bl.heild != null && rb && rb.heild != null ? `<div class="sub">Vænt kynbótamat lamba: <strong>${fmtB((bl.heild + rb.heild) / 2)}</strong> (ær ${fmtB(bl.heild)}, hrútur ${fmtB(rb.heild)})</div>` : '')(blupOf(byNum.get(numOf(lm.ram))) || ramBlup(numOf(lm.ram)))}
       </div>` : '';
     card.className = 'card';
     card.innerHTML = `
@@ -913,6 +961,7 @@
         <div><dt>Horn</dt><dd>${esc(a.horns || '–')}</dd></div>
         ${a.farm && a.status !== OTHER_FARM ? `<div><dt>Bú</dt><dd>${esc(a.farm)}</dd></div>` : ''}
       </dl>
+      ${blupInfo}
       ${fangInfo}
       ${fetusInfo}
       ${prodInfo}

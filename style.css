@@ -426,3 +426,22 @@ details.fates summary { font-size: 13px; color: var(--accent); font-weight: 600;
 .herdlegend { font-size: 12px; color: var(--muted); margin: 8px 2px 0; }
 .herdtable th:nth-child(1) { width: 19%; } .herdtable th:nth-child(5) { width: 11%; }
 .herdtable th { overflow: visible; }
+
+/* Kynbótamat (BLUP) */
+.blup { margin-top: 14px; padding: 12px; border: 1px solid var(--line); border-radius: 12px; }
+.blhead { display: flex; align-items: center; gap: 12px; margin-bottom: 10px; }
+.blhead strong { display: block; }
+.blhead small { color: var(--muted); font-size: 13px; }
+.blbig { min-width: 58px; text-align: center; font-size: 28px; font-weight: 800; padding: 6px 8px; border-radius: 10px; font-variant-numeric: tabular-nums; }
+.blgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 6px; margin-bottom: 8px; }
+.blgrid div { display: flex; justify-content: space-between; align-items: baseline; gap: 6px; padding: 5px 8px; border-radius: 8px; font-size: 13px; }
+.blgrid span { color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.blgrid b { font-variant-numeric: tabular-nums; }
+.b3 { background: #0f6e56; color: #fff; } .b3 span { color: #d6f2e8; }
+.b2 { background: var(--ok-soft); }
+.b1 { background: var(--surface-2, rgba(127,127,127,.08)); }
+.b0 { background: var(--bad-soft); }
+.blb { display: inline-block; font-size: 12px; font-weight: 700; padding: 1px 6px; border-radius: 6px; margin-left: 4px; vertical-align: 1px; font-variant-numeric: tabular-nums; }
+.herdtable .hn.blv { display: inline-block; padding: 0 5px; border-radius: 5px; color: inherit; }
+.herdtable .hn.blv.b3 { color: #fff; }.herdtable th:nth-child(1) { width: 18%; } .herdtable th:nth-child(2) { width: 11%; } .herdtable th:nth-child(3), .herdtable th:nth-child(4) { width: 16%; }
+.herdtable th:nth-child(5) { width: 10%; } .herdtable th:nth-child(6) { width: 13%; } .herdtable th:nth-child(7) { width: 16%; }
