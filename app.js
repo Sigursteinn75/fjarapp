@@ -1,4 +1,4 @@
-/* Fjárapp: tekur við EID frá Tru-Test SRS2i um BLE (Nordic UART) og sýnir upplýsingar úr Fjárvís.
+/* Forysta (áður Fjárapp): tekur við EID frá Tru-Test SRS2i um BLE (Nordic UART) og sýnir upplýsingar úr Fjárvís.
    Gögn: sameiginlegur gagnagrunnur í Supabase þegar notandi er innskráður; annars aðeins í þessu tæki. */
 (() => {
   'use strict';
@@ -20,7 +20,7 @@
   // ---------- Hjálparföll ----------
   const $ = s => document.querySelector(s);
   const on = (s, ev, fn) => { const el = document.querySelector(s); if (el) el.addEventListener(ev, fn); else console.warn('Vantar ' + s); };
-  const APP_VERSION = '2026-11-28x';
+  const APP_VERSION = '2026-11-28y';
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const p2 = n => String(n).padStart(2, '0');
   const fmtTime = ts => { const d = new Date(ts); return `${p2(d.getHours())}:${p2(d.getMinutes())}`; };
