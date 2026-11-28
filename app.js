@@ -20,7 +20,7 @@
   // ---------- Hjálparföll ----------
   const $ = s => document.querySelector(s);
   const on = (s, ev, fn) => { const el = document.querySelector(s); if (el) el.addEventListener(ev, fn); else console.warn('Vantar ' + s); };
-  const APP_VERSION = '2026-11-28ae';
+  const APP_VERSION = '2026-11-28af';
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const p2 = n => String(n).padStart(2, '0');
   const fmtTime = ts => { const d = new Date(ts); return `${p2(d.getHours())}:${p2(d.getMinutes())}`; };
@@ -1277,11 +1277,10 @@
         ${isEwe ? `<button type="button" data-act="fang" class="fangbtn">${lm ? 'Gekk aftur' : 'Skrá fang'}</button><button type="button" data-act="birth" class="birthbtn">Skrá burð</button>
           <button type="button" data-act="fetus" class="fetusbtn wide">Fósturtalning${lf ? ` (${lfN === 0 ? 'geld' : lfN})` : ''}</button>` : ''}
         <button type="button" data-act="weight">Þyngd</button>
-        <button type="button" data-act="score">Holdastig</button>
         <button type="button" data-act="med">Lyfjagjöf</button>
-        <button type="button" data-act="note">Athugasemd</button>
+        <button type="button" data-act="note"${a.status === 'Lifandi' ? '' : ' class="wide"'}>Athugasemd</button>
         ${a.status === 'Lifandi' ? `<button type="button" data-act="cull" class="cullbtn">${lcull ? 'Breyta förgun' : 'Förgun'}</button>` : ''}
-        <button type="button" data-act="tree" class="secondary${a.status === 'Lifandi' ? '' : ' wide'}">Ættartré</button>
+        <button type="button" data-act="tree" class="secondary wide">Ættartré</button>
         <button type="button" data-act="alert" class="secondary wide">${al.length ? 'Breyta viðvörunum' : 'Bæta við viðvörun'}</button>
       </div>
       ${mine.length ? `<div class="recent"><h4>Síðustu atburðir</h4><ul class="list">${mine.map(e => `<li><span>${esc(typeLabel(e.type))}: <strong>${esc(e.value)}</strong></span><span class="sub">${fmtDT(e.ts)}${e.by && e.by !== userEmail ? ' · ' + esc(e.by.split('@')[0]) : ''}</span></li>`).join('')}</ul></div>` : ''}`;
