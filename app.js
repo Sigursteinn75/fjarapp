@@ -20,7 +20,7 @@
   // ---------- Hjálparföll ----------
   const $ = s => document.querySelector(s);
   const on = (s, ev, fn) => { const el = document.querySelector(s); if (el) el.addEventListener(ev, fn); else console.warn('Vantar ' + s); };
-  const APP_VERSION = '2026-11-28i';
+  const APP_VERSION = '2026-11-28j';
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const p2 = n => String(n).padStart(2, '0');
   const fmtTime = ts => { const d = new Date(ts); return `${p2(d.getHours())}:${p2(d.getMinutes())}`; };
@@ -633,6 +633,26 @@
       <p class="lbl" style="margin:8px 0 0">Lömb alls = líflömb fædd á búinu + sláturlömb + dauð lömb. Lömb sem aldrei voru skráð í Fjárvís eru ekki talin.</p>
     </div>` : '';
 
+    // Heimtur af fjalli: lömb sem vantar af fjalli / lömb sem fóru á fjall (öll lömb ársins nema þau sem drápust að vori)
+    const fjall = y => LD[y].dead.filter(d => dcat(d.afdrif) === 'fjall');
+    const onMountain = y => ldTot(y) - LD[y].dead.filter(d => dcat(d.afdrif) === 'vor').length;
+    const fjPct = y => onMountain(y) ? fjall(y).length / onMountain(y) * 100 : 0;
+    const fjYears = ldYears.slice(0, 10);
+    const fjMax = Math.max(1, ...fjYears.map(fjPct));
+    const fj5 = fjYears.slice(0, 5);
+    const fjAvg5 = fj5.length ? fj5.reduce((s, y) => s + fjall(y).length, 0) / Math.max(1, fj5.reduce((s, y) => s + onMountain(y), 0)) * 100 : 0;
+    const fjY = fjYears[0];
+    const fjallCard = fjY ? `<div class="hcard" id="fjallCard"><div class="hrow"><h3>Heimtur af fjalli ${fjY}</h3><span class="cnt ${fjPct(fjY) <= fjAvg5 ? 'ok' : 'bad'}">${pctTxt(100 - fjPct(fjY))} heimtust</span></div>
+      <div class="kpis">
+        <div><b>${pctTxt(fjPct(fjY))}</b><span class="lbl">lamba vantar af fjalli</span></div>
+        <div><b>${fjall(fjY).length}</b><span class="lbl">lömb af ${onMountain(fjY)} sem fóru á fjall</span></div>
+        <div><b>${pctTxt(fjAvg5)}</b><span class="lbl">vantaði að meðaltali síðustu 5 ár</span></div>
+      </div>
+      <div class="lbl" style="margin:12px 0 4px">Hlutfall lamba sem vantar – ýttu á ár til að sjá ærnar</div>
+      <div class="years">${fjYears.map(y => `<button type="button" class="yrow ybtn" data-fjyear="${y}"><span class="yy">${y}</span><div class="mbar fj"><div style="width:${fjPct(y) / fjMax * 100}%"></div></div><span class="yp"><b>${pctTxt(fjPct(y))}</b><span class="lbl"> · ${fjall(y).length}/${onMountain(y)}</span></span></button>`).join('')}</div>
+      <p class="lbl" style="margin:8px 0 0">Lömb sem fóru á fjall = öll skráð lömb ársins nema þau sem drápust að vori.</p>
+    </div>` : '';
+
     // Reitir
     const sc = Object.keys(session.scanned).length;
     const tiles = `<div class="tiles">
@@ -678,7 +698,13 @@
         <div class="counts"><div><div class="big">${live.length}</div><div class="sub2">lifandi gripir</div></div>
           <div class="mini"><div><b>${ewes.length}</b><span class="sub2">ær</span></div><div><b>${rams.length}</b><span class="sub2">hrútar</span></div>${lambsYear ? `<div><b>${lambsYear}</b><span class="sub2">fædd ${now.getFullYear()}</span></div>` : ''}${others ? `<div><b>${others}</b><span class="sub2">annað</span></div>` : ''}</div></div>
       </div>
-      <div class="hgrid">${season}${riða}${tiles}${todo}${compare}${slaughterCard}${lambDeathCard}${ending}${feedHtml}</div>`;
+      <div class="hgrid">${season}${riða}${tiles}${todo}${compare}${slaughterCard}${lambDeathCard}${fjallCard}${ending}${feedHtml}</div>`;
+    el.querySelectorAll('[data-fjyear]').forEach(b => b.addEventListener('click', () => {
+      const y = Number(b.dataset.fjyear);
+      const cnt = new Map(); for (const d of fjall(y)) { const n = numOf(d.modir); if (n) cnt.set(n, (cnt.get(n) || 0) + 1); }
+      const moms = [...cnt.keys()].map(n => byNum.get(n)).filter(Boolean).sort((p, q) => cnt.get(q.num) - cnt.get(p.num));
+      listDialog(`Vantar af fjalli ${y}: ${fjall(y).length} lömb undan ${cnt.size} ám`, moms, m => `${cnt.get(m.num)} ${cnt.get(m.num) === 1 ? 'lamb' : 'lömb'} vantar`);
+    }));
     el.querySelectorAll('[data-ldyear]').forEach(b => b.addEventListener('click', () => {
       const y = Number(b.dataset.ldyear);
       const byMother = new Map(); for (const d of LD[y].dead) { const n = numOf(d.modir); if (!n) continue; if (!byMother.has(n)) byMother.set(n, []); byMother.get(n).push(d); }
