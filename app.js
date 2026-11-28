@@ -20,7 +20,7 @@
   // ---------- Hjálparföll ----------
   const $ = s => document.querySelector(s);
   const on = (s, ev, fn) => { const el = document.querySelector(s); if (el) el.addEventListener(ev, fn); else console.warn('Vantar ' + s); };
-  const APP_VERSION = '2026-11-28o';
+  const APP_VERSION = '2026-11-28p';
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const p2 = n => String(n).padStart(2, '0');
   const fmtTime = ts => { const d = new Date(ts); return `${p2(d.getHours())}:${p2(d.getMinutes())}`; };
@@ -398,17 +398,19 @@
       (!herdView.geno || genoKey(a.geno) === herdView.geno) &&
       (!q || `${a.num} ${a.name} ${a.sire} ${a.dam}`.toLowerCase().includes(q)));
     // Fjöldi lamba undan hverjum grip (móðir eða faðir): líflömb + sláturlömb + dauð lömb
-    const LC = new Map(); const lc = n => { if (!LC.has(n)) LC.set(n, { tot: 0, dead: 0 }); return LC.get(n); };
-    const addL = (ref, dead) => { const n = numOf(ref); if (!n) return; const o = lc(n); o.tot++; if (dead) o.dead++; };
-    for (const s of slaughter) if (s.tegund === 'lamb') { addL(s.modir); addL(s.fadir); }
+    const LC = new Map(); const lc = n => { if (!LC.has(n)) LC.set(n, { tot: 0, dead: 0, kgS: 0, kgN: 0, gS: 0, gN: 0 }); return LC.get(n); };
+    const addL = (ref, dead, s) => { const n = numOf(ref); if (!n) return; const o = lc(n); o.tot++; if (dead) o.dead++;
+      if (s && s.kg != null) { o.kgS += s.kg; o.kgN++; } if (s && s.gerd != null) { o.gS += s.gerd; o.gN++; } };
+    for (const s of slaughter) if (s.tegund === 'lamb') { addL(s.modir, false, s); addL(s.fadir, false, s); }
     for (const x of lambDeaths) { addL(x.modir, true); addL(x.fadir, true); }
     for (const x of base) { addL(x.dam); addL(x.sire); }
-    const lambsOf = a => LC.get(a.num) || { tot: 0, dead: 0 };
+    const lambsOf = a => LC.get(a.num) || { tot: 0, dead: 0, kgN: 0, gN: 0 };
+    const kgOf = a => { const o = lambsOf(a); return o.kgN ? o.kgS / o.kgN : null; };
     const k = herdView.sort, d = herdView.dir;
-    const val = a => k === 'geno' ? (genoKey(a.geno) === 'v' ? 6 : GENO_ORDER[genoClass(a.geno)] ?? 9) : k === 'year' ? Number(a.year) || 0 : k === 'lambs' ? lambsOf(a).tot : String(a[k] || '');
+    const val = a => k === 'geno' ? (genoKey(a.geno) === 'v' ? 6 : GENO_ORDER[genoClass(a.geno)] ?? 9) : k === 'year' ? Number(a.year) || 0 : k === 'lambs' ? lambsOf(a).tot : k === 'kg' ? (kgOf(a) ?? -1) : String(a[k] || '');
     rows.sort((x, y) => { const p = val(x), r = val(y); return (p < r ? -1 : p > r ? 1 : 0) * d || x.num.localeCompare(y.num); });
     document.querySelectorAll('.herdtable th').forEach(th => { th.classList.toggle('sorted', th.dataset.sort === k); th.dataset.dir = th.dataset.sort === k ? (d > 0 ? '↑' : '↓') : ''; });
-    $('#herdCount').textContent = `${rows.length} gripir · Lömb = líf + slátur + dauð (†)`;
+    $('#herdCount').textContent = `${rows.length} gripir`;
     const pl = ref => { const n = numOf(ref); const nm = String(ref || '').split(' ').slice(1).join(' ');
       return ref ? `<span class="hn">${esc(n)}</span>${nm ? `<span class="hs">${esc(nm)}</span>` : ''}` : '–'; };
     $('#herdBody').innerHTML = rows.map(a => `<tr data-num="${esc(a.num)}"${a.status !== 'Lifandi' ? ' class="dead"' : ''}>
@@ -416,11 +418,12 @@
       <td><span class="gchip ${genoInfo(a.geno).cls}">${esc(a.geno || '–')}</span></td>
       <td>${pl(a.sire)}</td><td>${pl(a.dam)}</td>
       <td class="lc">${(o => o.tot ? `<span class="hn">${o.tot}</span>${o.dead ? `<span class="hs dead" title="${o.dead} dauð">† ${o.dead}</span>` : ''}` : '–')(lambsOf(a))}</td>
-      <td>${esc(a.year || '–')}</td></tr>`).join('') || '<tr><td colspan="6" class="hint">Enginn gripur passar við síurnar.</td></tr>';
+      <td class="lc">${(o => o.kgN ? `<span class="hn">${kgTxt(o.kgS / o.kgN)}</span><span class="hs">${o.gN ? gerdTxt(o.gS / o.gN) : ''} · ${o.kgN}</span>` : '–')(lambsOf(a))}</td>
+      <td>${esc(a.year || '–')}</td></tr>`).join('') || '<tr><td colspan="7" class="hint">Enginn gripur passar við síurnar.</td></tr>';
   }
   on('#herdBody', 'click', e => { const tr = e.target.closest('tr[data-num]'); if (!tr) return; const a = byNum.get(tr.dataset.num); if (a) { showTab('scan'); show(a, { quiet: true }); } });
   document.querySelectorAll('.herdtable th[data-sort]').forEach(th => th.addEventListener('click', () => {
-    if (herdView.sort === th.dataset.sort) herdView.dir *= -1; else { herdView.sort = th.dataset.sort; herdView.dir = ['year', 'lambs'].includes(th.dataset.sort) ? -1 : 1; }
+    if (herdView.sort === th.dataset.sort) herdView.dir *= -1; else { herdView.sort = th.dataset.sort; herdView.dir = ['year', 'lambs', 'kg'].includes(th.dataset.sort) ? -1 : 1; }
     renderHerd();
   }));
   on('#herdQ', 'input', debounce(e => { herdView.q = e.target.value; renderHerd(); }, 200));
