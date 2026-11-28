@@ -20,7 +20,7 @@
   // ---------- Hjálparföll ----------
   const $ = s => document.querySelector(s);
   const on = (s, ev, fn) => { const el = document.querySelector(s); if (el) el.addEventListener(ev, fn); else console.warn('Vantar ' + s); };
-  const APP_VERSION = '2026-11-28g';
+  const APP_VERSION = '2026-11-28h';
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const p2 = n => String(n).padStart(2, '0');
   const fmtTime = ts => { const d = new Date(ts); return `${p2(d.getHours())}:${p2(d.getMinutes())}`; };
@@ -68,6 +68,7 @@
   let aiRams = [];         // sæðingarhrútar: [ { num, name, group, region, geno, prp, isNew } ]
   let aiAnimals = [];      // sömu hrútar á sama formi og gripir (til leitar, fangs og útreikninga)
   let slaughter = [];      // sláturgögn úr Fjárvís (tafla slatrun): [ { ar, tegund, gripur, kyn, fadir, modir, date, kg, gerd, fita } ]
+  let lambDeaths = [];     // lömb sem drápust / vantar (tafla lamba_afdrif): [ { ar, gripur, fadir, modir, date, afdrif } ]
   const byEid = new Map(), byNum = new Map();
   let live = [];
 
@@ -205,6 +206,10 @@
         .map(r => ({ ar: r.ar, tegund: r.tegund, gripur: r.gripur || '', kyn: r.kyn, fadir: r.fadir || '', modir: r.modir || '', date: r.dagsetning || '',
           kg: r.fallthungi == null ? null : Number(r.fallthungi), gerd: r.vodvi_nr == null ? null : Number(r.vodvi_nr), fita: r.fita_nr == null ? null : Number(r.fita_nr) }));
     } catch (e) { console.warn('slatrun:', e.message); slaughter = []; }
+    try {
+      lambDeaths = (await all(() => sb.from('lamba_afdrif').select('id,ar,gripur,fadir,modir,dagsetning,afdrif').order('id')))
+        .map(r => ({ ar: r.ar, gripur: r.gripur || '', fadir: r.fadir || '', modir: r.modir || '', date: r.dagsetning || '', afdrif: r.afdrif || '' }));
+    } catch (e) { console.warn('lamba_afdrif:', e.message); lambDeaths = []; }
     const [gr, vi, at, bu, ta, fa] = await Promise.all([
       all(() => sb.from('gripir').select('*').order('num')),
       q(sb.from('vidvaranir').select('num,texti').eq('eytt', false)),
@@ -707,15 +712,18 @@
     const sireDamKey = parentKey === 'modir' ? 'dam' : 'sire';
     const kept = parentKey ? [...byNum.values()].filter(x => x.num !== a.num && /^\d\d-\d\d\d$/.test(x.num) && numOf(x[sireDamKey]) === a.num && x.status !== OTHER_FARM) : [];
     const keptYear = x => Number(x.year) || (2000 + Number(x.num.slice(0, 2)));
-    const offYears = [...new Set([...offL.map(s => s.ar), ...kept.map(keptYear)])].sort((x, y) => y - x);
+    const deadL = parentKey ? lambDeaths.filter(d => numOf(d[parentKey]) === a.num) : [];
+    const offYears = [...new Set([...offL.map(s => s.ar), ...kept.map(keptYear), ...deadL.map(d => d.ar)])].sort((x, y) => y - x);
     const isEweP = parentKey === 'modir';
+    const DEAD_SHORT = f => /vori/.test(f) ? 'vor' : /sumar/.test(f) ? 'sumar' : /hausti/.test(f) ? 'haust' : /fjall/i.test(f) ? 'fjall' : f.toLowerCase();
+    const deadSum = l => { const m = {}; for (const d of l) { const k = DEAD_SHORT(d.afdrif); m[k] = (m[k] || 0) + 1; } return Object.entries(m).map(([k, n]) => `${k} ${n}`).join(' · '); };
     const keptChip = x => `<button type="button" data-num="${esc(x.num)}" class="kchip${x.status === 'Lifandi' ? ' live' : ''}">${esc(label(x))}${x.status !== 'Lifandi' ? ` <small>${esc(((x.afdrif || x.status) + '').toLowerCase())}</small>` : ''}</button>`;
     const prodInfo = offYears.length ? `<div class="recent"><h4>Lömb ${isEweP ? 'undan henni' : 'undan honum'}</h4>
-      <table class="ytable"><thead><tr><th>Ár</th><th>Líflömb</th><th>Sláturl.</th><th>${isEweP ? 'Samtals' : 'Fallþ.'}</th><th>Gerð</th></tr></thead><tbody>
-      ${offYears.slice(0, 8).map(y => { const l = offL.filter(s => s.ar === y), k = kept.filter(x => keptYear(x) === y);
-        return `<tr><td>${y}</td><td>${k.length || '–'}</td><td>${l.length || '–'}</td><td>${l.length ? kgTxt(isEweP ? l.reduce((t, s) => t + s.kg, 0) : avgOf(l, 'kg')) : '–'}</td><td>${l.length ? gerdTxt(avgOf(l, 'gerd')) : '–'}</td></tr>`; }).join('')}
+      <table class="ytable lambtable"><thead><tr><th>Ár</th><th>Líf</th><th>Slátur</th><th>Dauð</th><th>${isEweP ? 'Samt. kg' : 'Fallþ.'}</th><th>Gerð</th></tr></thead><tbody>
+      ${offYears.slice(0, 8).map(y => { const l = offL.filter(s => s.ar === y), k = kept.filter(x => keptYear(x) === y), d = deadL.filter(x => x.ar === y);
+        return `<tr><td>${y}</td><td>${k.length || '–'}</td><td>${l.length || '–'}</td><td${d.length ? ` class="dead" title="${esc(deadSum(d))}"` : ''}>${d.length || '–'}</td><td>${l.length ? kgTxt(isEweP ? l.reduce((t, s) => t + s.kg, 0) : avgOf(l, 'kg')) : '–'}</td><td>${l.length ? gerdTxt(avgOf(l, 'gerd')) : '–'}</td></tr>`; }).join('')}
       </tbody></table>
-      <div class="sub">Alls ${kept.length} líflömb og ${offL.length} sláturlömb${offL.length ? ` · meðalfallþungi ${kgTxt(avgOf(offL, 'kg'))} kg · gerð ${gerdTxt(avgOf(offL, 'gerd'))}` : ''}</div>
+      <div class="sub">Alls ${kept.length} líflömb, ${offL.length} sláturlömb og ${deadL.length} dauð${deadL.length ? ` (${esc(deadSum(deadL))})` : ''}${offL.length ? ` · meðalfallþungi ${kgTxt(avgOf(offL, 'kg'))} kg · gerð ${gerdTxt(avgOf(offL, 'gerd'))}` : ''}</div>
       ${kept.length ? `<div class="kchips">${kept.sort((p, q) => keptYear(q) - keptYear(p) || q.num.localeCompare(p.num)).slice(0, 30).map(keptChip).join('')}${kept.length > 30 ? `<span class="sub">+${kept.length - 30} fleiri</span>` : ''}</div>` : ''}</div>` : '';
     const lcull = a.status === 'Lifandi' ? lastCull(a.num) : null;
     const cullInfo = lcull ? `<div class="notice warn"><strong>Merkt til förgunar:</strong> ${esc(cullReason(lcull.value))}${cullNote(lcull.value) ? ' – ' + esc(cullNote(lcull.value)) : ''} <span class="sub">(${esc(fmtDate(lcull.ts))})</span></div>` : '';

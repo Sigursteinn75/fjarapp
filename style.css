@@ -361,3 +361,8 @@ details.fates summary { font-size: 13px; color: var(--accent); font-weight: 600;
 .kchip { padding: 6px 10px; font-size: 13px; background: var(--surface); color: var(--muted); border: 1px solid var(--line); border-radius: 999px; box-shadow: none; }
 .kchip.live { color: var(--ink); border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); background: var(--ok-soft); }
 .kchip small { font-size: 11px; color: var(--muted); }
+/* Dauð lömb í töflu */
+.lambtable th, .lambtable td { padding-left: 1px; padding-right: 1px; }
+.lambtable td.dead { color: var(--bad); font-weight: 700; }
+.lambtable tr:first-child td { font-weight: 400; }
+.lambtable tr:first-child td.dead { font-weight: 700; }
