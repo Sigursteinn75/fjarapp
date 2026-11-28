@@ -388,3 +388,26 @@ details.fates summary { font-size: 13px; color: var(--accent); font-weight: 600;
 /* Faðir/móðir sem hlekkur */
 .plink { background: none; border: 0; padding: 0; margin: 0; font: inherit; font-weight: inherit; color: var(--accent); text-align: left; cursor: pointer; box-shadow: none; text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--accent) 40%, transparent); text-underline-offset: 3px; }
 .plink:active { opacity: .6; }
+/* Smellanlegar tölur í haus heimasíðu */
+.hero .hbtn { background: none; border: 0; padding: 4px 6px; margin: -4px -6px; color: inherit; font: inherit; text-align: inherit; cursor: pointer; border-radius: 10px; box-shadow: none; display: block; }
+.hero .mini .hbtn { text-align: center; }
+.hero .hbtn:active, .hero .hbtn:hover { background: rgba(255,255,255,.10); }
+
+/* Gripalisti */
+.herdfilters { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-bottom: 10px; }
+.herdfilters input { grid-column: span 2; }
+.herdfilters select, .herdfilters input { font-size: 14px; padding: 8px 10px; }
+.herdwrap { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+.herdtable { width: 100%; border-collapse: collapse; font-size: 13px; table-layout: fixed; }
+.herdtable th { position: sticky; top: 0; background: var(--surface); text-align: left; font-weight: 700; padding: 8px 6px; border-bottom: 1px solid var(--line); cursor: pointer; user-select: none; white-space: nowrap; }
+.herdtable th.sorted { color: var(--accent); }
+.herdtable th.sorted::after { content: ' ' attr(data-dir); }
+.herdtable th:nth-child(1) { width: 27%; } .herdtable th:nth-child(2) { width: 15%; } .herdtable th:nth-child(3), .herdtable th:nth-child(4) { width: 23%; } .herdtable th:nth-child(5) { width: 12%; }
+.herdtable td { padding: 7px 6px; border-bottom: 1px solid var(--line); vertical-align: top; overflow: hidden; }
+.herdtable tbody tr { cursor: pointer; }
+.herdtable tbody tr:active { background: var(--ok-soft); }
+.herdtable tr.dead td { opacity: .6; }
+.herdtable .hn { display: block; color: var(--accent); font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.herdtable td:first-child .hn { color: var(--ink); }
+.herdtable .hs { display: block; font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.herdtable .gchip { font-size: 12px; }

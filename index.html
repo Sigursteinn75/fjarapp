@@ -6,9 +6,9 @@
   <meta name="theme-color" content="#1f3a2b">
   <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
   <title>Fjárapp</title>
-  <link rel="stylesheet" href="style.css?v=2026-11-28m">
+  <link rel="stylesheet" href="style.css?v=2026-11-28n">
 </head>
-<body data-version="2026-11-28m">
+<body data-version="2026-11-28n">
   <header class="topbar">
     <div class="brand">Fjárapp</div>
     <button id="btConnect" class="bt" type="button">
@@ -38,6 +38,24 @@
       <div id="card" class="card empty">
         <p class="hint">Tengdu stafinn og skannaðu kind, eða leitaðu hér að ofan.</p>
       </div>
+    </section>
+
+    <!-- Gripalisti (opnast með tölunum efst á heimasíðu) -->
+    <section id="tab-herd" class="panel">
+      <div class="sessionhead">
+        <div><div class="label">Gripir</div><div id="herdCount" class="sessionname"></div></div>
+        <button id="herdReset" type="button" class="secondary">Hreinsa síur</button>
+      </div>
+      <div class="herdfilters">
+        <input id="herdQ" type="search" placeholder="Leita: númer, nafn, faðir, móðir" aria-label="Leita í gripalista">
+        <select id="herdStatus" aria-label="Staða"><option value="live">Lifandi</option><option value="dead">Dauðir</option><option value="all">Allir á búinu</option></select>
+        <select id="herdSex" aria-label="Kyn"><option value="">Öll kyn</option><option value="Ær">Ær</option><option value="Hrútur">Hrútar</option><option value="other">Annað</option></select>
+        <select id="herdYear" aria-label="Fæðingarár"><option value="">Öll ár</option></select>
+        <select id="herdGeno" aria-label="Riðuarfgerð"><option value="">Öll flögg</option><option value="rr">RR</option><option value="r">Eitt ARR</option><option value="t">T137</option><option value="other">Önnur (N/C/H)</option><option value="wild">Villigerð</option><option value="v">V136</option><option value="none">Óþekkt</option></select>
+      </div>
+      <div class="herdwrap"><table class="herdtable"><thead><tr>
+        <th data-sort="num">Gripur</th><th data-sort="geno">Flögg</th><th data-sort="sire">Faðir</th><th data-sort="dam">Móðir</th><th data-sort="year">Ár</th>
+      </tr></thead><tbody id="herdBody"></tbody></table></div>
     </section>
 
     <!-- Talning -->
@@ -133,6 +151,6 @@
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
   <script src="data.js"></script>
-  <script src="app.js?v=2026-11-28m"></script>
+  <script src="app.js?v=2026-11-28n"></script>
 </body>
 </html>

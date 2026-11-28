@@ -20,7 +20,7 @@
   // ---------- Hjálparföll ----------
   const $ = s => document.querySelector(s);
   const on = (s, ev, fn) => { const el = document.querySelector(s); if (el) el.addEventListener(ev, fn); else console.warn('Vantar ' + s); };
-  const APP_VERSION = '2026-11-28m';
+  const APP_VERSION = '2026-11-28n';
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const p2 = n => String(n).padStart(2, '0');
   const fmtTime = ts => { const d = new Date(ts); return `${p2(d.getHours())}:${p2(d.getMinutes())}`; };
@@ -371,7 +371,52 @@
     if (name === 'events') renderEvents();
     if (name === 'births') renderBirths();
     if (name === 'fang') renderFang();
+    if (name === 'herd') renderHerd();
   }
+
+  // ---------- Gripalisti (eins og Gripaleit í Fjárvís) ----------
+  const herdView = { q: '', status: 'live', sex: '', year: '', geno: '', sort: 'num', dir: 1 };
+  const GENO_ORDER = { rr: 0, r: 1, t: 2, other: 3, wild: 4, none: 5 };
+  const genoKey = g => /V/.test(g || '') ? 'v' : genoClass(g);
+  function openHerd(preset = {}) {
+    Object.assign(herdView, { q: '', status: 'live', sex: '', year: '', geno: '' }, preset);
+    showTab('herd');
+  }
+  function renderHerd() {
+    const own = a => /^\d\d-\d\d\d$/.test(a.num) && a.status !== OTHER_FARM;
+    const base = DATA.animals.filter(own);
+    const years = [...new Set(base.map(a => a.year).filter(Boolean))].sort((a, b) => b - a);
+    const ys = $('#herdYear'); const keepY = herdView.year;
+    ys.innerHTML = '<option value="">Öll ár</option>' + years.map(y => `<option value="${esc(y)}">${esc(y)}</option>`).join('');
+    ys.value = keepY;
+    $('#herdQ').value = herdView.q; $('#herdStatus').value = herdView.status; $('#herdSex').value = herdView.sex; $('#herdGeno').value = herdView.geno;
+    const q = herdView.q.trim().toLowerCase();
+    let rows = base.filter(a =>
+      (herdView.status === 'all' || (herdView.status === 'live' ? a.status === 'Lifandi' : a.status !== 'Lifandi')) &&
+      (!herdView.sex || (herdView.sex === 'other' ? a.sex !== 'Ær' && a.sex !== 'Hrútur' : a.sex === herdView.sex)) &&
+      (!herdView.year || a.year === herdView.year) &&
+      (!herdView.geno || genoKey(a.geno) === herdView.geno) &&
+      (!q || `${a.num} ${a.name} ${a.sire} ${a.dam}`.toLowerCase().includes(q)));
+    const k = herdView.sort, d = herdView.dir;
+    const val = a => k === 'geno' ? (genoKey(a.geno) === 'v' ? 6 : GENO_ORDER[genoClass(a.geno)] ?? 9) : k === 'year' ? Number(a.year) || 0 : String(a[k] || '');
+    rows.sort((x, y) => { const p = val(x), r = val(y); return (p < r ? -1 : p > r ? 1 : 0) * d || x.num.localeCompare(y.num); });
+    document.querySelectorAll('.herdtable th').forEach(th => { th.classList.toggle('sorted', th.dataset.sort === k); th.dataset.dir = th.dataset.sort === k ? (d > 0 ? '↑' : '↓') : ''; });
+    $('#herdCount').textContent = `${rows.length} gripir`;
+    const pl = ref => { const n = numOf(ref); const nm = String(ref || '').split(' ').slice(1).join(' ');
+      return ref ? `<span class="hn">${esc(n)}</span>${nm ? `<span class="hs">${esc(nm)}</span>` : ''}` : '–'; };
+    $('#herdBody').innerHTML = rows.map(a => `<tr data-num="${esc(a.num)}"${a.status !== 'Lifandi' ? ' class="dead"' : ''}>
+      <td><span class="hn">${esc(a.num)}</span>${a.name ? `<span class="hs">${esc(a.name)}</span>` : ''}</td>
+      <td><span class="gchip ${genoInfo(a.geno).cls}">${esc(a.geno || '–')}</span></td>
+      <td>${pl(a.sire)}</td><td>${pl(a.dam)}</td><td>${esc(a.year || '–')}</td></tr>`).join('') || '<tr><td colspan="5" class="hint">Enginn gripur passar við síurnar.</td></tr>';
+  }
+  on('#herdBody', 'click', e => { const tr = e.target.closest('tr[data-num]'); if (!tr) return; const a = byNum.get(tr.dataset.num); if (a) { showTab('scan'); show(a, { quiet: true }); } });
+  document.querySelectorAll('.herdtable th[data-sort]').forEach(th => th.addEventListener('click', () => {
+    if (herdView.sort === th.dataset.sort) herdView.dir *= -1; else { herdView.sort = th.dataset.sort; herdView.dir = th.dataset.sort === 'year' ? -1 : 1; }
+    renderHerd();
+  }));
+  on('#herdQ', 'input', debounce(e => { herdView.q = e.target.value; renderHerd(); }, 200));
+  [['#herdStatus', 'status'], ['#herdSex', 'sex'], ['#herdYear', 'year'], ['#herdGeno', 'geno']].forEach(([s, k]) => on(s, 'change', e => { herdView[k] = e.target.value; renderHerd(); }));
+  on('#herdReset', 'click', () => { Object.assign(herdView, { q: '', status: 'live', sex: '', year: '', geno: '' }); renderHerd(); });
 
   // ---------- Upphafssíða ----------
   const MONTHS = ['janúar', 'febrúar', 'mars', 'apríl', 'maí', 'júní', 'júlí', 'ágúst', 'september', 'október', 'nóvember', 'desember'];
@@ -714,8 +759,8 @@
     el.innerHTML = `<div class="hero">
         <div class="top"><span>${DAYS[now.getDay()]} ${now.getDate()}. ${MONTHS[m]}</span><span class="chip">${esc(sync)}</span></div>
         <h2><button type="button" id="farmName" title="Breyta nafni">${esc(farm)}</button></h2>
-        <div class="counts"><div><div class="big">${live.length}</div><div class="sub2">lifandi gripir</div></div>
-          <div class="mini"><div><b>${ewes.length}</b><span class="sub2">ær</span></div><div><b>${rams.length}</b><span class="sub2">hrútar</span></div>${lambsYear ? `<div><b>${lambsYear}</b><span class="sub2">fædd ${now.getFullYear()}</span></div>` : ''}${others ? `<div><b>${others}</b><span class="sub2">annað</span></div>` : ''}</div></div>
+        <div class="counts"><button type="button" class="hbtn" data-herd="all"><div class="big">${live.length}</div><div class="sub2">lifandi gripir ›</div></button>
+          <div class="mini"><button type="button" class="hbtn" data-herd="ewes"><b>${ewes.length}</b><span class="sub2">ær</span></button><button type="button" class="hbtn" data-herd="rams"><b>${rams.length}</b><span class="sub2">hrútar</span></button>${lambsYear ? `<button type="button" class="hbtn" data-herd="born"><b>${lambsYear}</b><span class="sub2">fædd ${now.getFullYear()}</span></button>` : ''}${others ? `<button type="button" class="hbtn" data-herd="other"><b>${others}</b><span class="sub2">annað</span></button>` : ''}</div></div>
       </div>
       <div class="hgrid">${season}${riða}${tiles}${todo}${compare}${slaughterCard}${lambDeathCard}${fjallCard}${ending}${feedHtml}</div>`;
     el.querySelectorAll('[data-fjyear]').forEach(b => b.addEventListener('click', () => {
@@ -743,6 +788,8 @@
       listDialog(`Förgun: ${b.dataset.cullreason} (${l.length})`, l, cullSub);
     }));
 
+    el.querySelectorAll('[data-herd]').forEach(b => b.addEventListener('click', () => openHerd({
+      all: {}, ewes: { sex: 'Ær' }, rams: { sex: 'Hrútur' }, born: { year: String(now.getFullYear()) }, other: { sex: 'other' } }[b.dataset.herd])));
     on('#farmName', 'click', () => { const v = prompt('Nafn bús eða hjarðar (aðeins í þessu tæki):', farm); if (v && v.trim()) { store.set('farmName', v.trim()); renderHome(); } });
     el.querySelectorAll('[data-go]').forEach(b => b.addEventListener('click', () => {
       const [tab, sub] = b.dataset.go.split('-');
