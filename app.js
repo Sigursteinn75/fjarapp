@@ -20,7 +20,7 @@
   // ---------- Hjálparföll ----------
   const $ = s => document.querySelector(s);
   const on = (s, ev, fn) => { const el = document.querySelector(s); if (el) el.addEventListener(ev, fn); else console.warn('Vantar ' + s); };
-  const APP_VERSION = '2026-11-28ac';
+  const APP_VERSION = '2026-11-28ad';
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const p2 = n => String(n).padStart(2, '0');
   const fmtTime = ts => { const d = new Date(ts); return `${p2(d.getHours())}:${p2(d.getMinutes())}`; };
@@ -292,6 +292,10 @@
       for (const r of ph) { if (!photos.has(r.num)) photos.set(r.num, []); photos.get(r.num).push({ id: r.id, slod: r.slod, tekin: r.tekin, by: r.skrad_af }); }
       photosOk = true;
     } catch (e) { photosOk = false; console.warn('myndir:', e.message); }
+    try {
+      domar = (await all(() => sb.from('domar').select('id,ar,gripur,kyn,stada,fadir,modir,lifthungi,omvodvi,omfita,logun,laeri,heildarstig,flag1,flag2').order('id')))
+        .map(r => { for (const k of ['lifthungi', 'omvodvi', 'omfita', 'logun', 'laeri', 'heildarstig']) if (r[k] != null) r[k] = Number(r[k]); return r; });
+    } catch (e) { domar = []; console.warn('domar:', e.message); }
     ARF.byId.clear(); ARF.byNum.clear();
     try {
       for (const r of await all(() => sb.from('arfgerdir').select('id,num,flag1,flag2').order('id'))) {
@@ -454,12 +458,13 @@
     if (name === 'births') renderBirths();
     if (name === 'fang') renderFang();
     if (name === 'herd') renderHerd();
+    if (name === 'aset') renderAset();
     navSchedule();
   }
 
   // ---------- Til baka: saga skjáa (history API – bakk-stroka/hnappur símans virkar líka) ----------
   // Hver skjár = { tab, num }. „← Gripir“ í hausnum fer á skjáinn sem maður kom frá.
-  const TAB_LABEL = { home: 'Heim', fang: 'Fang', births: 'Burður', herd: 'Gripir', count: 'Talning', alerts: 'Viðvaranir', events: 'Atburðir', scan: 'Leit' };
+  const TAB_LABEL = { home: 'Heim', fang: 'Fang', births: 'Burður', herd: 'Gripir', aset: 'Ásetning', count: 'Talning', alerts: 'Viðvaranir', events: 'Atburðir', scan: 'Leit' };
   const navY = new Map();                    // skrunstaða hvers skjás (id -> y)
   let navRestoring = false, navReplace = false, navPending = false, navSeq = Date.now();
   try { history.scrollRestoration = 'manual'; } catch { /* */ }
@@ -493,6 +498,147 @@
     const y = navY.get(st.id) || 0; requestAnimationFrame(() => scrollTo(0, y));
   });
   on('#navBack', 'click', () => history.back());
+
+  // ---------- Ásetningarhjálp: hvaða lömb á að setja á ----------
+  // Einkunn = vegin z-gildi innan árgangs (sama ár og kyn): dómar (ómvöðvi, læri, lögun, ómfita, lífþungi),
+  // væntanlegt kynbótamat (meðaltal foreldra), frjósemi móður og fallþungi lamba undan henni,
+  // + riðuflokkur (V/V best, VRQ verst) − skyldleikarækt. Hrútlömb: aðeins V/V eða V/MV teljast hrútsefni (riðuáætlun).
+  let domar = [];
+  const aset = { year: null, sex: 'G', sort: 'score', n: {} };
+  const ASET_RAM_PCT = y => y <= 2025 ? 0 : y === 2026 ? 25 : y === 2027 ? 50 : 75;
+  const ASET_EWE_PCT = y => ({ 2026: 25, 2027: 37, 2028: 50, 2029: 63, 2030: 77, 2031: 90 })[y] ?? (y > 2031 ? 90 : 0);
+  const RIDU_BONUS = { VV: 0.9, VMV: 0.7, V: 0.45, MVMV: 0.3, MV: 0.15, x: -0.4, risk: -1.5, empty: -0.2 };
+  const binOfFlags = (f1, f2) => { const al = [alFlag(f1), alFlag(f2)];
+    if (al.includes('VRQ')) return 'risk';
+    const nV = al.filter(x => x === 'V').length, nM = al.filter(x => x === 'MV').length;
+    return !al.some(Boolean) ? 'empty' : nV === 2 ? 'VV' : nV && nM ? 'VMV' : nV ? 'V' : nM === 2 ? 'MVMV' : nM ? 'MV' : 'x'; };
+  const binLabel = b => (RIDU_BINS.find(x => x[0] === b) || [, '?'])[1];
+  const binColor = b => (RIDU_BINS.find(x => x[0] === b) || [, , '#ccc'])[2];
+  const asetKey = d => 'aset:' + d.id;
+  const asetPick = d => { const e = events.filter(x => x.type === 'aset' && x.num === asetKey(d)).sort((p, q) => q.ts - p.ts)[0]; return !e || e.value === '' ? null : e.value === '1'; };
+  function asetCohort(year, sex) {
+    const kyn = sex === 'G' ? 'Gimbrarlamb' : 'Hrútlamb';
+    const list = domar.filter(d => d.ar === year && d.kyn === kyn);
+    const kin = makeKin();
+    // Meðalfallþungi hjarðar eftir árum – afurðir móður = meðalfrávik lamba hennar frá meðaltali sama árs
+    const yk = {}; for (const s of slaughter) if (s.tegund === 'lamb' && s.kg != null) (yk[s.ar] = yk[s.ar] || []).push(s.kg);
+    const yMean = {}; for (const y in yk) yMean[y] = yk[y].reduce((a, b) => a + b, 0) / yk[y].length;
+    const damDiff = dN => { const l = slaughter.filter(s => s.tegund === 'lamb' && s.kg != null && numOf(s.modir) === dN && yMean[s.ar] != null);
+      return l.length ? l.reduce((a, s) => a + s.kg - yMean[s.ar], 0) / l.length : null; };
+    // Valnúmer ásettra lamba: sama ár, faðir, móðir og kyn (tvílembingar fá sitt hvort)
+    const used = new Set();
+    const rows = list.map(d => {
+      const sN = numOf(d.fadir), dN = numOf(d.modir);
+      const sire = byNum.get(sN), dam = byNum.get(dN);
+      const sb = sire ? blupOf(sire) : ramBlup(sN), db = dam ? blupOf(dam) : null;
+      const ex = sb?.heild != null && db?.heild != null ? (sb.heild + db.heild) / 2 : sb?.heild ?? db?.heild ?? null;
+      const F = sN && dN ? kin.lambF({ num: refKey(d.modir) || dN }, { num: refKey(d.fadir) || sN }) : 0;
+      // Valnúmer: Fjárvís skráir það í svigum við lambanúmerið, t.d. „L0167 (26-021)“
+      const vm = /\((\d\d-\d\d\d)\)/.exec(d.gripur || '');
+      let own = vm ? byNum.get(vm[1]) || null : null;
+      if (own) used.add(own.num);
+      else if (d.stada === 'Lifandi' && !vm) {
+        own = DATA.animals.find(a => !used.has(a.num) && a.year === String(year) && numOf(a.sire) === sN && numOf(a.dam) === dN && (a.sex === (sex === 'G' ? 'Ær' : 'Hrútur')));
+        if (own) used.add(own.num);
+      }
+      return { d, sN, dN, sb, db, ex, F, bin: binOfFlags(d.flag1, d.flag2), damFrj: db?.frjosemi ?? null,
+        damKg: dN ? damDiff(dN) : null, lnum: (d.gripur || '').replace(/\s*\(.*\)\s*/, ''), own, ownBl: own ? blupOf(own) : null, pick: asetPick(d) };
+    });
+    const W = sex === 'G'
+      ? [['omvodvi', .22], ['laeri', .13], ['logun', .08], ['omfita', -.08], ['lifthungi', .07], ['ex', .22], ['damFrj', .10], ['damKg', .10]]
+      : [['omvodvi', .28], ['laeri', .15], ['logun', .10], ['omfita', -.10], ['lifthungi', .07], ['ex', .25], ['damKg', .05]];
+    const val = (r, k) => r.d[k] ?? r[k];
+    const stat = {};
+    for (const [k] of W) { const v = rows.map(r => val(r, k)).filter(x => x != null && !isNaN(x)).map(Number);
+      const m = v.length ? v.reduce((s, x) => s + x, 0) / v.length : 0; const sd = v.length > 1 ? Math.sqrt(v.reduce((s, x) => s + (x - m) ** 2, 0) / (v.length - 1)) : 0;
+      stat[k] = { m, sd }; }
+    for (const r of rows) {
+      let S = 0;
+      for (const [k, w] of W) { const v = val(r, k); if (v == null || isNaN(v) || !stat[k].sd) continue; S += w * (Number(v) - stat[k].m) / stat[k].sd; }
+      S += RIDU_BONUS[r.bin] ?? 0;
+      S -= r.F >= 0.125 ? 1.5 : (r.F * 100 / 6.25) * 0.5;
+      r.gate = sex === 'H' && !['VV', 'VMV'].includes(r.bin);   // hrútlamb sem uppfyllir ekki riðuáætlun
+      if (r.gate) S -= 2;
+      r.S = S; r.score = Math.max(0, Math.min(100, Math.round(50 + 15 * S)));
+    }
+    rows.sort((p, q) => q.S - p.S);
+    rows.forEach((r, i) => { r.rank = i + 1; });
+    const decided = rows.some(r => r.d.stada === 'Dautt') && rows.some(r => r.d.stada === 'Lifandi');
+    return { rows, decided };
+  }
+  function renderAset() {
+    const years = [...new Set(domar.map(d => d.ar))].filter(y => domar.filter(d => d.ar === y).length >= 5).sort((a, b) => b - a);
+    const ys = $('#asetYear');
+    if (!years.length) { $('#asetList').innerHTML = '<li class="hint">Engir lambadómar í gögnunum. Dómar haustsins koma úr Fjárvís (töflunni domar).</li>'; $('#asetSummary').innerHTML = ''; return; }
+    if (!aset.year || !years.includes(aset.year)) aset.year = years[0];
+    ys.innerHTML = years.map(y => `<option value="${y}"${y === aset.year ? ' selected' : ''}>Haust ${y}</option>`).join('');
+    document.querySelectorAll('.asetsex [data-sex]').forEach(b => b.classList.toggle('on', b.dataset.sex === aset.sex));
+    document.querySelectorAll('.asetsort [data-sort]').forEach(b => b.classList.toggle('on', b.dataset.sort === aset.sort));
+    const Y = aset.year, sex = aset.sex, isG = sex === 'G';
+    const { rows, decided } = asetCohort(Y, sex);
+    // Fjöldi til ásetningar: valið í þessu tæki, annars það sem var sett á (ef slátrun er búin), annars sami fjöldi og í fyrra
+    const nKey = `${Y}${sex}`;
+    if (aset.n[nKey] == null) {
+      const prev = asetCohort(Y - 1, sex);
+      aset.n[nKey] = decided ? rows.filter(r => r.d.stada === 'Lifandi').length
+        : prev.decided ? prev.rows.filter(r => r.d.stada === 'Lifandi').length : Math.round(rows.length * (isG ? 0.6 : 0.2));
+    }
+    const N = Math.max(0, Math.min(rows.length, aset.n[nKey]));
+    let k = 0; for (const r of rows) { r.rec = !r.gate && k < N; if (r.rec) k++; }
+    const anyPick = rows.some(r => r.pick != null);
+    const chosen = rows.filter(r => anyPick ? r.pick === true : r.rec);
+    // Áhrif á riðuáætlun: lifandi gripir sem ekki eru úr þessum árgangi + valin lömb
+    const pool = live.filter(a => a.sex === (isG ? 'Ær' : 'Hrútur') && a.year !== String(Y));
+    const good = isG ? ['VV', 'VMV', 'V', 'MVMV', 'MV'] : ['VV', 'VMV'];
+    const nGood = pool.filter(a => good.includes(riduCat(a).bin)).length + chosen.filter(r => good.includes(r.bin)).length;
+    const tot = pool.length + chosen.length, pct = tot ? nGood / tot * 100 : 0, target = isG ? ASET_EWE_PCT(Y) : ASET_RAM_PCT(Y);
+    const exAvg = avgOf(chosen.filter(r => r.ex != null), 'ex');
+    $('#asetTitle').textContent = `${rows.length} ${isG ? 'gimbrar' : 'hrútlömb'} dæmd${decided ? ` · ${rows.filter(r => r.d.stada === 'Lifandi').length} sett á` : ''}`;
+    $('#asetSummary').innerHTML = `
+      <div class="hrow"><span class="lbl">${isG ? 'Gimbrar' : 'Hrútlömb'} til ásetningar</span>
+        <span class="stepper"><button type="button" data-n="-1" aria-label="Færri">−</button><b>${N}</b><button type="button" data-n="1" aria-label="Fleiri">+</button></span></div>
+      <div class="hrow"><span class="lbl">${anyPick ? `Valin: <b>${chosen.length}</b>` : `Tillaga: <b>${chosen.length}</b> efstu`}${exAvg != null ? ` · kynbótamat foreldra ${fmtB(exAvg)}` : ''}</span>
+        ${anyPick ? '<button type="button" class="linkbtn" data-clear>Hreinsa val</button>' : ''}</div>
+      <div class="hrow"><span class="lbl">${isG ? 'Ær með V eða MV' : 'Hrútar V/V eða V/MV'} eftir ásetningu</span><span class="cnt ${pct > target ? 'ok' : 'bad'}">${pct1(pct)}${target ? ` · markmið &gt;${target}%` : ''}</span></div>
+      <div class="rpbar"><div class="fill ${pct > target ? 'ok' : 'bad'}" style="width:${Math.min(100, pct)}%"></div>${target ? `<i style="left:${target}%"></i>` : ''}</div>`;
+    const srt = { score: (p, q) => q.S - p.S, omv: (p, q) => (q.d.omvodvi ?? -1) - (p.d.omvodvi ?? -1), blup: (p, q) => (q.ex ?? -1) - (p.ex ?? -1),
+      rida: (p, q) => ((RIDU_BONUS[q.bin] ?? 0) - (RIDU_BONUS[p.bin] ?? 0)) || q.S - p.S }[aset.sort];
+    const nf = v => v == null ? '–' : String(Math.round(v * 10) / 10).replace('.', ',');
+    $('#asetList').innerHTML = rows.slice().sort(srt).map(r => {
+      const d = r.d, on = anyPick ? r.pick === true : r.rec;
+      return `<li class="asetrow${on ? ' on' : ''}${r.gate ? ' gate' : ''}" data-id="${d.id}">
+        <div class="asettop">
+          <span class="asetrank">${r.rank}</span>
+          <span class="asetname"><strong>${esc(r.lnum || d.gripur)}</strong>${r.own ? ` <button type="button" class="plink" data-num="${esc(r.own.num)}">${esc(label(r.own))} ›</button>` : ''}
+            <small>${esc(d.fadir || '?')} × ${esc(d.modir || '?')}</small></span>
+          <span class="gchip" style="background:${binColor(r.bin)};color:#fff">${esc(binLabel(r.bin))}</span>
+          <span class="asetscore ${r.score >= 65 ? 'b3' : r.score >= 55 ? 'b2' : r.score >= 45 ? 'b1' : 'b0'}">${r.score}</span>
+          <button type="button" class="asetpick${on ? ' on' : ''}" data-pick="${d.id}" aria-label="${on ? 'Hætta við' : 'Velja til ásetningar'}">${on ? '✓' : '+'}</button>
+        </div>
+        <div class="sub">Ómv ${nf(d.omvodvi)} · ómf ${nf(d.omfita)} · lögun ${nf(d.logun)} · læri ${nf(d.laeri)} · ${nf(d.lifthungi)} kg</div>
+        <div class="sub">Foreldrar ${fmtB(r.ex)}${r.sb?.heild != null || r.db?.heild != null ? ` (hr ${fmtB(r.sb?.heild)} · ær ${fmtB(r.db?.heild)})` : ''}${r.damFrj != null ? ` · frjósemi móður ${fmtB(r.damFrj)}` : ''}${r.damKg != null ? ` · lömb móður ${r.damKg >= 0 ? '+' : ''}${kgTxt(r.damKg)} kg` : ''}${r.ownBl?.heild != null ? ` · eigið mat ${fmtB(r.ownBl.heild)}` : ''}</div>
+        ${r.F >= 0.01 ? `<div class="sub"><span class="kpi f-${fCls(r.F)}" style="display:inline-block;padding:0 6px"><small>Skyldl.</small> <b>${fTxt(r.F)}</b></span></div>` : ''}
+        ${r.gate ? '<div class="kinwarn">Ekki hrútsefni skv. riðuáætlun (þarf V/V eða V/MV)</div>' : ''}
+        ${decided ? `<div class="sub">${d.stada === 'Lifandi' ? '✔ Sett á' : 'Ekki sett á'}</div>` : ''}
+      </li>`; }).join('');
+    $('#asetList').querySelectorAll('.plink[data-num]').forEach(b => b.addEventListener('click', e => { e.stopPropagation(); const a = byNum.get(b.dataset.num); if (a) { showTab('scan'); show(a, { quiet: true }); scrollTo(0, 0); } }));
+    $('#asetList').querySelectorAll('[data-pick]').forEach(b => b.addEventListener('click', () => {
+      const r = rows.find(x => String(x.d.id) === b.dataset.pick); if (!r) return;
+      const cur = anyPick ? r.pick === true : r.rec;
+      if (!anyPick) for (const x of rows) if (x.rec && x !== r) ops.addEvent({ num: asetKey(x.d), eid: '' }, 'aset', '1');   // fyrsta breyting: tillagan verður að vali
+      ops.addEvent({ num: asetKey(r.d), eid: '' }, 'aset', cur ? '0' : '1');
+      renderAset();
+    }));
+    $('#asetSummary').querySelectorAll('[data-n]').forEach(b => b.addEventListener('click', () => { aset.n[nKey] = Math.max(0, Math.min(rows.length, N + Number(b.dataset.n))); renderAset(); }));
+    $('#asetSummary').querySelector('[data-clear]')?.addEventListener('click', () => {
+      if (!confirm('Hreinsa valið og fara aftur í tillöguna?')) return;
+      for (const r of rows) if (r.pick != null) ops.addEvent({ num: asetKey(r.d), eid: '' }, 'aset', '');
+      renderAset();
+    });
+  }
+  on('#asetYear', 'change', e => { aset.year = Number(e.target.value); renderAset(); });
+  document.querySelectorAll('.asetsex [data-sex]').forEach(b => b.addEventListener('click', () => { aset.sex = b.dataset.sex; renderAset(); }));
+  document.querySelectorAll('.asetsort [data-sort]').forEach(b => b.addEventListener('click', () => { aset.sort = b.dataset.sort; renderAset(); }));
 
   // ---------- Gripalisti (eins og Gripaleit í Fjárvís) ----------
   const herdView = { q: '', status: 'live', sex: '', year: '', geno: '', lambs: '', kg: '', blup: '', sort: 'num', dir: 1 };
@@ -638,7 +784,8 @@
     $('#dlgBody').innerHTML = `<div class="menu">
       <button type="button" data-go="count">Talning <span>${Object.keys(session.scanned).length} / ${live.length}</span></button>
       <button type="button" data-go="alerts">Viðvaranir <span>${Object.keys(alerts).length}</span></button>
-      <button type="button" data-go="events">Atburðir <span>${events.length}</span></button>
+      <button type="button" data-go="events">Atburðir <span>${events.filter(e => e.type !== 'aset').length}</span></button>
+      <button type="button" data-go="aset">Ásetning <span>›</span></button>
       <button type="button" data-go="scan">Leit og skönnun <span>›</span></button></div>`;
     $('#dlgBody').querySelectorAll('[data-go]').forEach(b => b.addEventListener('click', () => { dlg.close(); showTab(b.dataset.go); }));
     dlg.onclose = null; dlg.returnValue = ''; dlg.showModal();
@@ -719,7 +866,14 @@
     const ramMoms = ewes.filter(a => isTop(a)).sort((p, q) => ((blupOf(q) || {}).heild ?? 0) - ((blupOf(p) || {}).heild ?? 0));
     const pct1r = v => v.toFixed(1).replace('.', ',') + '%';
     const ramLine = r => r ? `<div class="rpbar"><div class="fill ${r.ok ? 'ok' : 'bad'}" style="width:${Math.min(100, r.pct)}%"></div><i style="left:${r.t.pct}%"></i></div>` : '';
-    const riduPlan = (rNow || ewes.length) ? `<div class="hcard ridplan">
+    // Ásetning: spjald ágúst–desember ef lambadómar eru til
+    const asetYear = domar.length ? Math.max(...domar.map(d => d.ar)) : null;
+    const asetCard = asetYear && (m >= 7 || asetYear === now.getFullYear()) ? (() => {
+      const g = domar.filter(d => d.ar === asetYear && d.kyn === 'Gimbrarlamb').length, h = domar.filter(d => d.ar === asetYear && d.kyn === 'Hrútlamb').length;
+      const picked = events.filter(e => e.type === 'aset').length;
+      return `<div class="hcard" data-go="aset"><div class="hrow"><h3>Ásetning</h3><span class="lbl">haust ${asetYear} ›</span></div>
+        <div class="lbl" style="margin-top:6px">${g} gimbrar og ${h} hrútlömb dæmd. Röðun eftir dómum, kynbótamati foreldra, afurðum móður og riðuflokki.</div>
+        ${picked ? '' : '<div class="sub" style="margin-top:4px">Ekkert valið enn – opnaðu til að sjá tillögu.</div>'}</div>`; })() : '';    const riduPlan = (rNow || ewes.length) ? `<div class="hcard ridplan">
       <div class="hrow"><h3>Riðuáætlun</h3><span class="lbl">Tröllaskagahólf · haust ${autumn}</span></div>
       ${rNow ? `<div class="rpsec">
         <div class="hrow"><strong>Hrútar</strong><span class="cnt ${rNow.ok ? 'ok' : 'bad'}">${rNow.ok ? 'Uppfyllt' : 'Ekki uppfyllt'}</span></div>
@@ -934,7 +1088,7 @@
     const nm = n => label(byNum.get(n)) || n;
     const who = by => by && by !== userEmail ? ` · ${esc(by.split('@')[0])}` : '';
     const feed = [
-      ...events.map(e => ({ ts: e.ts, t: `${typeLabel(e.type)} · ${nm(e.num)} ${e.type === 'fetus' ? FETUS_TEXT(Number(e.value)) : e.value}${e.type === 'weight' ? ' kg' : ''}`, by: e.by })),
+      ...events.filter(e => e.type !== 'aset').map(e => ({ ts: e.ts, t: `${typeLabel(e.type)} · ${nm(e.num)} ${e.type === 'fetus' ? FETUS_TEXT(Number(e.value)) : e.value}${e.type === 'weight' ? ' kg' : ''}`, by: e.by })),
       ...matings.map(x => ({ ts: x.ts, t: `Fang · ${nm(x.ewe)} × ${ramLabel(x.ram) || '?'}`, by: x.by })),
       ...births.map(b => ({ ts: b.ts, t: `Burður · ${b.dam} · ${b.lambs.length} ${b.lambs.length === 1 ? 'lamb' : 'lömb'}`, by: b.by })),
     ].sort((a, b) => b.ts - a.ts).slice(0, 5);
@@ -948,7 +1102,7 @@
         <div class="counts"><button type="button" class="hbtn" data-herd="all"><div class="big">${live.length}</div><div class="sub2">lifandi gripir ›</div></button>
           <div class="mini"><button type="button" class="hbtn" data-herd="ewes"><b>${ewes.length}</b><span class="sub2">ær</span></button><button type="button" class="hbtn" data-herd="rams"><b>${rams.length}</b><span class="sub2">hrútar</span></button>${lambsYear ? `<button type="button" class="hbtn" data-herd="born"><b>${lambsYear}</b><span class="sub2">fædd ${now.getFullYear()}</span></button>` : ''}${others ? `<button type="button" class="hbtn" data-herd="other"><b>${others}</b><span class="sub2">annað</span></button>` : ''}</div></div>
       </div>
-      <div class="hgrid">${season}${riða}${riduPlan}${tiles}${todo}${compare}${slaughterCard}${lambDeathCard}${fjallCard}${ending}${feedHtml}</div>`;
+      <div class="hgrid">${season}${riða}${riduPlan}${asetCard}${tiles}${todo}${compare}${slaughterCard}${lambDeathCard}${fjallCard}${ending}${feedHtml}</div>`;
     el.querySelectorAll('[data-fjyear]').forEach(b => b.addEventListener('click', () => {
       const y = Number(b.dataset.fjyear);
       const cnt = new Map(); for (const d of fjall(y)) { const n = numOf(d.modir); if (n) cnt.set(n, (cnt.get(n) || 0) + 1); }
@@ -1875,7 +2029,7 @@
     $('#alertList').querySelectorAll('li[data-num]').forEach(li => li.addEventListener('click', () => { const a = byNum.get(li.dataset.num); if (a) { show(a, { quiet: true }); showTab('scan'); } }));
   }
   function renderEvents() {
-    const list = events.slice().sort((a, b) => b.ts - a.ts);
+    const list = events.filter(e => e.type !== 'aset').sort((a, b) => b.ts - a.ts);
     $('#eventList').innerHTML = list.length
       ? list.map(e => `<li><span>${esc(label(byNum.get(e.num)) || e.num)}<div class="sub">${esc(typeLabel(e.type))}: ${esc(e.value)}${e.by && e.by !== userEmail ? ' · ' + esc(e.by.split('@')[0]) : ''}</div></span>
           <span class="sub">${fmtDT(e.ts)} <button type="button" class="secondary" data-del="${esc(e.id)}">Eyða</button></span></li>`).join('')
