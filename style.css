@@ -356,3 +356,8 @@ details.fates summary { font-size: 13px; color: var(--accent); font-weight: 600;
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .pcard .pslat, :root:not([data-theme="light"]) .pslat.inline { color: #d9a46a; } }
 :root[data-theme="dark"] .pcard .pslat, :root[data-theme="dark"] .pslat.inline { color: #d9a46a; }
 .pedhead { flex-wrap: wrap; }
+/* Líflömb á spjaldi */
+.kchips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.kchip { padding: 6px 10px; font-size: 13px; background: var(--surface); color: var(--muted); border: 1px solid var(--line); border-radius: 999px; box-shadow: none; }
+.kchip.live { color: var(--ink); border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); background: var(--ok-soft); }
+.kchip small { font-size: 11px; color: var(--muted); }
