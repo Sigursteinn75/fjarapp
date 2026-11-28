@@ -20,7 +20,7 @@
   // ---------- Hjálparföll ----------
   const $ = s => document.querySelector(s);
   const on = (s, ev, fn) => { const el = document.querySelector(s); if (el) el.addEventListener(ev, fn); else console.warn('Vantar ' + s); };
-  const APP_VERSION = '2026-11-28e';
+  const APP_VERSION = '2026-11-28f';
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const p2 = n => String(n).padStart(2, '0');
   const fmtTime = ts => { const d = new Date(ts); return `${p2(d.getHours())}:${p2(d.getMinutes())}`; };
@@ -378,6 +378,13 @@
     for (let g = 1; g < MAXG; g++) gens.push(gens[g - 1].flatMap(parentsOf));
     while (gens.length > 1 && gens[gens.length - 1].every(n => !n.ref)) gens.pop();
     const G = gens.length;
+    // Sláturlömb undan hverjum grip (allar slátranir í gögnunum): fjöldi · meðalfallþungi · gerð
+    const slBy = { H: new Map(), 'Æ': new Map() };
+    for (const s of slaughter) if (s.tegund === 'lamb' && s.kg != null) {
+      for (const [k, sx] of [['fadir', 'H'], ['modir', 'Æ']]) { const n = numOf(s[k]); if (n) { const m = slBy[sx]; if (!m.has(n)) m.set(n, []); m.get(n).push(s); } }
+    }
+    const slStat = (num, sex) => { const l = (slBy[sex] && slBy[sex].get(num)) || []; return l.length ? { n: l.length, kg: avgOf(l, 'kg'), gerd: avgOf(l, 'gerd') } : null; };
+    const slLine = st => st ? `<span class="pslat" title="${st.n} sláturlömb · ${kgTxt(st.kg)} kg meðalfallþungi · gerð ${gerdTxt(st.gerd)}">${st.n} · ${kgTxt(st.kg)} · ${gerdTxt(st.gerd)}</span>` : '';
     const card = n => {
       if (!n.ref) return `<div class="pcard empty"><span class="psex ${n.sex === 'H' ? 'm' : 'f'}"></span><span class="pnum">óþekkt</span></div>`;
       const x = n.a, name = x ? x.name : n.ref.split(' ').slice(1).join(' ');
@@ -388,7 +395,8 @@
       return `<${x ? `button type="button" data-num="${esc(x.num)}"` : 'div'} class="pcard${x ? ' known' : ''}">
         <span class="psex ${n.sex === 'H' ? 'm' : 'f'}"></span>
         <span class="pnum">${esc(n.num)}</span>${name ? `<span class="pname">${esc(name)}</span>` : ''}
-        ${geno || sub ? `<span class="pmeta">${geno}${sub ? `<small>${esc(sub)}</small>` : ''}</span>` : ''}</${x ? 'button' : 'div'}>`;
+        ${geno || sub ? `<span class="pmeta">${geno}${sub ? `<small>${esc(sub)}</small>` : ''}</span>` : ''}
+        ${slLine(slStat(n.num, n.sex))}</${x ? 'button' : 'div'}>`;
     };
     const tree = (g, i) => `<div class="pn">${card(gens[g][i])}${g + 1 < G ? `<div class="pp">${tree(g + 1, i * 2)}${tree(g + 1, i * 2 + 1)}</div>` : ''}</div>`;
     const kids = [...byNum.values()].filter(x => x.num !== a.num && (numOf(x.sire) === a.num || numOf(x.dam) === a.num) && (x.status === 'Lifandi' || x.status === 'Lamb'));
@@ -397,9 +405,9 @@
     $('#dlgTitle').textContent = `Ættartré – ${label(a)}`;
     $('#dlgOk').textContent = 'Loka';
     $('#dlgBody').innerHTML = `
-      <div class="pedhead"><span class="gchip ${genoInfo(a.geno).cls}">${esc(a.geno || '–')}</span> ${esc(a.sex || '')}${a.year ? ` · f. ${esc(a.year)}` : ''}</div>
+      <div class="pedhead"><span class="gchip ${genoInfo(a.geno).cls}">${esc(a.geno || '–')}</span> ${esc(a.sex || '')}${a.year ? ` · f. ${esc(a.year)}` : ''}${(st => st ? ` · <span class="pslat inline">${st.n} sláturlömb · ${kgTxt(st.kg)} kg · ${gerdTxt(st.gerd)}</span>` : '')(slStat(a.num, a.sex === 'Ær' ? 'Æ' : 'H'))}</div>
       <div class="pedwrap"><div class="ped g${G}"><div class="pp root">${tree(0, 0)}${tree(0, 1)}</div></div></div>
-      <div class="pedlegend"><span><span class="psex m"></span> hrútur</span><span><span class="psex f"></span> ær</span><span>Ýttu á grip til að opna hann</span></div>
+      <div class="pedlegend"><span><span class="psex m"></span> hrútur</span><span><span class="psex f"></span> ær</span>${slaughter.length ? '<span><span class="pslat inline">12 · 18,4 · U</span> sláturlömb undan grip · meðalfallþungi (kg) · gerð</span>' : ''}<span>Ýttu á grip til að opna hann</span></div>
       ${kids.length ? `<div class="field"><div class="fl">Afkvæmi á lífi (${kids.length})</div>
         <div class="kids">${kids.sort((p, q) => String(q.year || q.birth || '').localeCompare(String(p.year || p.birth || ''))).map(k => `<button type="button" data-num="${esc(k.num)}">${esc(label(k))} <span class="gchip ${genoInfo(k.geno).cls}">${esc(k.geno || '–')}</span></button>`).join('')}</div></div>` : ''}
       ${fewDead ? '<p class="hint small">Gögnin úr Fjárvís ná bara yfir gripi á lífi, svo forfeður sem eru fallnir sjást án foreldra.</p>' : ''}`;

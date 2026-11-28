@@ -295,7 +295,7 @@ dialog.peddlg .dlgbtns button[value=cancel] { display: none; }
 .ped .pp > .pn::before { content: ''; position: absolute; left: -9px; top: 50%; width: 9px; border-top: 1.5px solid var(--line); }
 .ped .pp.root { padding-left: 0; gap: 10px; }
 .ped .pp.root::before, .ped .pp.root::after, .ped .pp.root > .pn::before { display: none; }
-.pcard { position: relative; width: 90px; height: 66px; padding: 7px 8px 6px 8px; display: grid; align-content: start; gap: 1px; text-align: left;
+.pcard { position: relative; width: 90px; height: 82px; padding: 7px 8px 6px 8px; display: grid; align-content: start; gap: 1px; text-align: left;
   background: var(--surface); color: var(--ink); border: 1px solid var(--line); border-radius: 10px; font: inherit; box-shadow: none; }
 .pcard.known { cursor: pointer; border-color: color-mix(in srgb, var(--accent) 35%, var(--line)); }
 .pcard.known:active { background: var(--ok-soft); }
@@ -350,3 +350,9 @@ details.fates summary { font-size: 13px; color: var(--accent); font-weight: 600;
 .sltable tr[data-slnum] td:first-child { color: var(--accent); }
 .sltable tr:first-child td { font-weight: 400; }
 .recent .ytable { margin-top: 4px; }
+/* Slátrun í ættartré */
+.pcard .pslat { font-size: 10.5px; font-weight: 600; color: #8a5a2f; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 2px; font-variant-numeric: tabular-nums; }
+.pslat.inline { font-size: 12px; font-weight: 600; color: #8a5a2f; white-space: nowrap; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .pcard .pslat, :root:not([data-theme="light"]) .pslat.inline { color: #d9a46a; } }
+:root[data-theme="dark"] .pcard .pslat, :root[data-theme="dark"] .pslat.inline { color: #d9a46a; }
+.pedhead { flex-wrap: wrap; }
