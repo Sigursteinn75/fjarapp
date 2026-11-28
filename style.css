@@ -402,7 +402,7 @@ details.fates summary { font-size: 13px; color: var(--accent); font-weight: 600;
 .herdtable th { position: sticky; top: 0; background: var(--surface); text-align: left; font-weight: 700; padding: 8px 6px; border-bottom: 1px solid var(--line); cursor: pointer; user-select: none; white-space: nowrap; }
 .herdtable th.sorted { color: var(--accent); }
 .herdtable th.sorted::after { content: ' ' attr(data-dir); }
-.herdtable th:nth-child(1) { width: 27%; } .herdtable th:nth-child(2) { width: 15%; } .herdtable th:nth-child(3), .herdtable th:nth-child(4) { width: 23%; } .herdtable th:nth-child(5) { width: 12%; }
+.herdtable th:nth-child(1) { width: 24%; } .herdtable th:nth-child(2) { width: 14%; } .herdtable th:nth-child(3), .herdtable th:nth-child(4) { width: 20%; } .herdtable th:nth-child(5) { width: 11%; } .herdtable th:nth-child(6) { width: 11%; }
 .herdtable td { padding: 7px 6px; border-bottom: 1px solid var(--line); vertical-align: top; overflow: hidden; }
 .herdtable tbody tr { cursor: pointer; }
 .herdtable tbody tr:active { background: var(--ok-soft); }
@@ -411,3 +411,6 @@ details.fates summary { font-size: 13px; color: var(--accent); font-weight: 600;
 .herdtable td:first-child .hn { color: var(--ink); }
 .herdtable .hs { display: block; font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .herdtable .gchip { font-size: 12px; }
+.herdtable th, .herdtable td { padding-left: 4px; padding-right: 4px; }
+.herdtable td.lc .hn { color: var(--ink); }
+.herdtable .hs.dead { color: var(--bad); font-size: 11px; }
