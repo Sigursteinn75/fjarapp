@@ -553,4 +553,20 @@ details.fates summary { font-size: 13px; color: var(--accent); font-weight: 600;
 .fjvals small { color: var(--muted); }
 .fjpend .fjbtn { justify-self: start; min-height: 36px; padding: 6px 12px; font-size: 14px; }
 .toast { position: fixed; left: 50%; bottom: 96px; transform: translate(-50%, 20px); max-width: 90vw; background: #1f3a2b; color: #fff; padding: 10px 16px; border-radius: 10px; box-shadow: 0 6px 20px #0004; font-size: 14px; opacity: 0; pointer-events: none; transition: opacity .2s, transform .2s; z-index: 2000; }
-.toast.show { opacity: 1; transform: translate(-50%, 0); }.fjrow { display: flex; flex-wrap: wrap; gap: 8px; }
+.toast.show { opacity: 1; transform: translate(-50%, 0); }
+.fjrow { display: flex; flex-wrap: wrap; gap: 8px; }
+
+/* Fyrirsagnir gripalistans fylgja með þegar skrunað er (rétt undir hausnum; hæð haussins kemur úr app.js) */
+.herdwrap { overflow: visible; overflow: clip; }
+.herdtable th { top: var(--topbar-h, 62px); z-index: 3; border-bottom: 0; box-shadow: inset 0 -1px 0 var(--line); }
+
+/* Villa í appinu – sýnd efst í stað þess að skjárinn frjósi */
+.errbar { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; margin-bottom: 12px; padding: 8px 12px; border-radius: 10px;
+  background: var(--bad-soft); border: 1px solid var(--bad); font-size: 14px; overflow-wrap: anywhere; }
+.errbar button { flex: none; background: transparent; color: var(--ink); padding: 2px 8px; }
+
+/* Samstilling: skráningar sem tókst ekki að vista */
+.syncfail li .sub { overflow-wrap: anywhere; }
+#dlgBody > #syncRetry { justify-self: start; }
+button.dangerbtn { color: var(--bad); border-color: var(--bad); }
+.fanginfo .linkbtn { justify-self: start; padding: 6px 0; font-size: 14px; }
