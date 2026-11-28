@@ -20,7 +20,7 @@
   // ---------- Hjálparföll ----------
   const $ = s => document.querySelector(s);
   const on = (s, ev, fn) => { const el = document.querySelector(s); if (el) el.addEventListener(ev, fn); else console.warn('Vantar ' + s); };
-  const APP_VERSION = '2026-11-28l';
+  const APP_VERSION = '2026-11-28m';
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const p2 = n => String(n).padStart(2, '0');
   const fmtTime = ts => { const d = new Date(ts); return `${p2(d.getHours())}:${p2(d.getMinutes())}`; };
@@ -58,6 +58,7 @@
   const NOT_DEAD = ['Lifandi', 'Lamb', 'Sæðingarhrútur', OTHER_FARM];
   const age = a => a.isLamb && a.birth
     ? (d => `${d} ${d === 1 ? 'dags' : 'daga'} (f. ${fmtIsDate(a.birth)})`)(Math.max(0, Math.round((Date.now() - new Date(a.birth + 'T12:00')) / 864e5)))
+    : a.year && a.died ? `${Number(a.died.slice(0, 4)) - Number(a.year)} vetra við dauða (f. ${a.year})`
     : a.year ? `${new Date().getFullYear() - Number(a.year)} ára (f. ${a.year})` : '';
   const debounce = (fn, ms) => { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; };
 
@@ -812,6 +813,9 @@
         const mine = tot ? deadL.length / tot * 100 : 0, herd = hT ? hD / hT * 100 : 0;
         return `<div class="ldcompare ${mine <= herd ? 'ok' : 'bad'}"><b>Lambadauði undan honum: ${pct1(mine)}</b> (${deadL.length} af ${tot}) · hjörðin sömu ár: ${pct1(herd)}</div>`; })() : ''}
       ${kept.length ? `<div class="kchips">${kept.sort((p, q) => keptYear(q) - keptYear(p) || q.num.localeCompare(p.num)).slice(0, 30).map(keptChip).join('')}${kept.length > 30 ? `<span class="sub">+${kept.length - 30} fleiri</span>` : ''}</div>` : ''}</div>` : '';
+    // Faðir/móðir sem hlekkur ef gripurinn er í gögnunum
+    const parentLink = ref => { const n = numOf(ref); const p = n ? byNum.get(n) : null;
+      return p ? `<button type="button" class="plink" data-num="${esc(n)}">${esc(ref)} ›</button>` : esc(ref || '–'); };
     const lcull = a.status === 'Lifandi' ? lastCull(a.num) : null;
     const cullInfo = lcull ? `<div class="notice warn"><strong>Merkt til förgunar:</strong> ${esc(cullReason(lcull.value))}${cullNote(lcull.value) ? ' – ' + esc(cullNote(lcull.value)) : ''} <span class="sub">(${esc(fmtDate(lcull.ts))})</span></div>` : '';
     const lmDays = lm ? daysSince(lm.date) : 0;
@@ -838,8 +842,8 @@
       <dl class="facts">
         <div><dt>Kyn</dt><dd>${esc(a.sex || '–')}</dd></div>
         <div><dt>Aldur</dt><dd>${esc(age(a) || '–')}</dd></div>
-        <div><dt>Faðir</dt><dd>${esc(a.sire || '–')}</dd></div>
-        <div><dt>Móðir</dt><dd>${esc(a.dam || '–')}</dd></div>
+        <div><dt>Faðir</dt><dd>${parentLink(a.sire)}</dd></div>
+        <div><dt>Móðir</dt><dd>${parentLink(a.dam)}</dd></div>
         <div><dt>Litur</dt><dd>${esc(a.color || '–')}</dd></div>
         <div><dt>Horn</dt><dd>${esc(a.horns || '–')}</dd></div>
         ${a.farm && a.status !== OTHER_FARM ? `<div><dt>Bú</dt><dd>${esc(a.farm)}</dd></div>` : ''}
@@ -862,6 +866,7 @@
       </div>
       ${mine.length ? `<div class="recent"><h4>Síðustu atburðir</h4><ul class="list">${mine.map(e => `<li><span>${esc(typeLabel(e.type))}: <strong>${esc(e.value)}</strong></span><span class="sub">${fmtDT(e.ts)}${e.by && e.by !== userEmail ? ' · ' + esc(e.by.split('@')[0]) : ''}</span></li>`).join('')}</ul></div>` : ''}`;
     card.querySelectorAll('[data-act]').forEach(b => b.addEventListener('click', () => action(b.dataset.act)));
+    card.querySelectorAll('.plink[data-num]').forEach(b => b.addEventListener('click', () => { const x = byNum.get(b.dataset.num); if (x) { show(x, { quiet: true }); window.scrollTo(0, 0); } }));
     card.querySelectorAll('.kchip[data-num]').forEach(b => b.addEventListener('click', () => { const x = byNum.get(b.dataset.num); if (x) { show(x, { quiet: true }); window.scrollTo(0, 0); } }));
     card.querySelectorAll('[data-fetus]').forEach(b => b.addEventListener('click', () => {
       const prev = lastFetus(a.num);

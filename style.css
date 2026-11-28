@@ -385,3 +385,6 @@ details.fates summary { font-size: 13px; color: var(--accent); font-weight: 600;
 .eweprod { background: color-mix(in srgb, #8a5a2f 10%, var(--surface)); border: 1px solid color-mix(in srgb, #8a5a2f 30%, var(--line)); border-radius: 10px; padding: 8px 10px; display: grid; gap: 3px; }
 .eweprod .hrow { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 14px; }
 .eweprod .sub { font-size: 13px; color: var(--muted); }
+/* Faðir/móðir sem hlekkur */
+.plink { background: none; border: 0; padding: 0; margin: 0; font: inherit; font-weight: inherit; color: var(--accent); text-align: left; cursor: pointer; box-shadow: none; text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--accent) 40%, transparent); text-underline-offset: 3px; }
+.plink:active { opacity: .6; }
