@@ -20,7 +20,7 @@
   // ---------- Hjálparföll ----------
   const $ = s => document.querySelector(s);
   const on = (s, ev, fn) => { const el = document.querySelector(s); if (el) el.addEventListener(ev, fn); else console.warn('Vantar ' + s); };
-  const APP_VERSION = '2026-11-28s';
+  const APP_VERSION = '2026-11-28t';
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const p2 = n => String(n).padStart(2, '0');
   const fmtTime = ts => { const d = new Date(ts); return `${p2(d.getHours())}:${p2(d.getMinutes())}`; };
@@ -101,6 +101,20 @@
     if (BL.farm.has(a.num)) return BL.farm.get(a.num);
     const r = ramBlup(a.num, a); return r && (r.stadsetning || '').includes(HOME_FARM_ID) ? r : null;
   }
+  // Riðuflokkar landsáætlunar: V = R171, MV = T137/C151/H154, VRQ = V136 (áhætta), x = annað. Arfgerðargreining (tafla arfgerdir) gengur fyrir flöggum gripalistans.
+  const ARF = { byId: new Map(), byNum: new Map() };
+  const alFlag = f => f === 7 ? 'V' : [3, 5, 6, 8, 9].includes(f) ? 'MV' : f === 2 ? 'VRQ' : f === 1 || f === 4 ? 'x' : null;
+  const alGeno = c => c === 'R' ? 'V' : c === 'T' || c === 'C' || c === 'H' ? 'MV' : c === 'V' ? 'VRQ' : c === '-' || c === 'N' ? 'x' : null;
+  function riduCat(a) {
+    const d = (a.fid && ARF.byId.get(Number(a.fid))) || ARF.byNum.get(a.num);
+    const al = d ? [alFlag(d.flag1), alFlag(d.flag2)] : String(a.geno || '??').padEnd(2, '?').slice(0, 2).split('').map(alGeno);
+    const full = !al.includes(null);
+    if (al.includes('VRQ')) return { bin: 'risk', full };
+    const nV = al.filter(x => x === 'V').length, nM = al.filter(x => x === 'MV').length;
+    const bin = !al.some(Boolean) ? 'empty' : nV === 2 ? 'VV' : nV && nM ? 'VMV' : nV ? 'V' : nM === 2 ? 'MVMV' : nM ? 'MV' : 'x';
+    return { bin, full };
+  }
+  const RIDU_BINS = [['VV', 'V/V', '#0f6e56'], ['VMV', 'V/MV', '#1d9e75'], ['V', 'V/x', '#5dcaa5'], ['MVMV', 'MV/MV', '#378add'], ['MV', 'MV/x', '#85b7eb'], ['x', 'x/x', '#ef9f27'], ['risk', 'VRQ', '#e24b4a'], ['empty', 'ógreind', '#c9c7bd']];
   const blCls = v => v == null ? '' : v >= 110 ? 'b3' : v >= 105 ? 'b2' : v >= 95 ? 'b1' : 'b0';
   const fmtB = v => v == null ? '–' : String(Math.round(v));
   const byEid = new Map(), byNum = new Map();
@@ -256,6 +270,12 @@
         if (r.uppfaert > BL.updated) BL.updated = r.uppfaert;
       }
     } catch (e) { console.warn('kynbotamat:', e.message); }
+    ARF.byId.clear(); ARF.byNum.clear();
+    try {
+      for (const r of await all(() => sb.from('arfgerdir').select('id,num,flag1,flag2').order('id'))) {
+        ARF.byId.set(Number(r.id), r); if (r.num) ARF.byNum.set(r.num, r);
+      }
+    } catch (e) { console.warn('arfgerdir:', e.message); }
     const [gr, vi, at, bu, ta, fa] = await Promise.all([
       all(() => sb.from('gripir').select('*').order('num')),
       q(sb.from('vidvaranir').select('num,texti').eq('eytt', false)),
@@ -606,6 +626,52 @@
       <div class="stack">${GENO_GROUPS.map(([k, , c]) => gc[k] ? `<div style="width:${gc[k] / live.length * 100}%;background:${c}"></div>` : '').join('')}</div>
       <div class="legend">${GENO_GROUPS.map(([k, t, c]) => `<span><i style="background:${c}"></i>${t} ${gc[k] || 0}</span>`).join('')}</div></div>`;
 
+    // Riðuáætlun (landsáætlun, Tröllaskagahólf): markmið hrúta og áa eftir haustum, borið saman við stöðu búsins.
+    const autumn = m >= 6 ? now.getFullYear() : now.getFullYear() - 1;   // fengitími í jan. tilheyrir enn síðasta hausti
+    const RAM_T = y => y <= 2025 ? null : y === 2026 ? { pct: 25, rest: ['V', 'MV', 'MVMV'], restTxt: 'V/x eða MV/x' } : y === 2027 ? { pct: 50, rest: ['V', 'MV', 'MVMV'], restTxt: 'V/x eða MV/x' } : { pct: 75, rest: ['MVMV'], restTxt: 'MV/MV' };
+    const EWE_T = { 2026: 25, 2027: 37, 2028: 50, 2029: 63, 2030: 77, 2031: 90 };
+    const rc = new Map(live.map(a => [a.num, riduCat(a)]));
+    const binOf = a => rc.get(a.num).bin;
+    const isTop = a => ['VV', 'VMV'].includes(binOf(a));
+    const ramCheck = y => { const t = RAM_T(y); if (!t || !rams.length) return null;
+      const top = rams.filter(isTop), bad = rams.filter(a => !isTop(a) && (!t.rest.includes(binOf(a)) || !rc.get(a.num).full));
+      const need = Math.floor(rams.length * t.pct / 100) + 1;
+      return { y, t, top, bad, need, pct: top.length / rams.length * 100, ok: top.length >= need && !bad.length }; };
+    const rNow = ramCheck(autumn), rNext = ramCheck(autumn + 1);
+    const eweVM = ewes.filter(a => ['VV', 'VMV', 'V', 'MVMV', 'MV'].includes(binOf(a)));
+    const ewePct = ewes.length ? eweVM.length / ewes.length * 100 : 0;
+    const eb = {}; for (const a of ewes) { const b = binOf(a); eb[b] = (eb[b] || 0) + 1; }
+    const xEwes = ewes.filter(a => binOf(a) === 'x');
+    const ungen = ewes.filter(a => binOf(a) === 'empty' || !rc.get(a.num).full);
+    const ramMoms = ewes.filter(a => isTop(a)).sort((p, q) => ((blupOf(q) || {}).heild ?? 0) - ((blupOf(p) || {}).heild ?? 0));
+    const pct1r = v => v.toFixed(1).replace('.', ',') + '%';
+    const ramLine = r => r ? `<div class="rpbar"><div class="fill ${r.ok ? 'ok' : 'bad'}" style="width:${Math.min(100, r.pct)}%"></div><i style="left:${r.t.pct}%"></i></div>` : '';
+    const riduPlan = (rNow || ewes.length) ? `<div class="hcard ridplan">
+      <div class="hrow"><h3>Riðuáætlun</h3><span class="lbl">Tröllaskagahólf · haust ${autumn}</span></div>
+      ${rNow ? `<div class="rpsec">
+        <div class="hrow"><strong>Hrútar</strong><span class="cnt ${rNow.ok ? 'ok' : 'bad'}">${rNow.ok ? 'Uppfyllt' : 'Ekki uppfyllt'}</span></div>
+        <div class="hrow"><span><span class="num2">${rNow.top.length}</span><span class="lbl"> / ${rams.length} V/V eða V/MV</span></span><span class="lbl">${pct1r(rNow.pct)} · markmið &gt;${rNow.t.pct}%</span></div>
+        ${ramLine(rNow)}
+        <div class="lbl rpnote">Hinir eiga að vera ${rNow.t.restTxt} og fullgreindir.${rNow.bad.length ? ` <button type="button" class="linkbtn" data-rp="ramsbad">${rNow.bad.length} uppfylla það ekki ›</button>` : ''}</div>
+        ${rNext ? `<div class="lbl rpnote">Haust ${rNext.y}: &gt;${rNext.t.pct}% → minnst <b>${rNext.need}</b> af ${rams.length} V/V eða V/MV${rNext.top.length < rNext.need ? ` (vantar ${rNext.need - rNext.top.length})` : ' ✓'}</div>` : ''}
+        <div class="rpchips">${rams.slice().sort((p, q) => RIDU_BINS.findIndex(b => b[0] === binOf(p)) - RIDU_BINS.findIndex(b => b[0] === binOf(q))).map(a => { const bi = RIDU_BINS.find(b => b[0] === binOf(a));
+          return `<button type="button" data-rpnum="${esc(a.num)}" style="border-color:${bi[2]}"><i style="background:${bi[2]}"></i>${esc(a.name || a.num)} <small>${bi[1]}${rc.get(a.num).full ? '' : '?'}</small></button>`; }).join('')}</div>
+      </div>` : ''}
+      ${ewes.length ? `<div class="rpsec">
+        <div class="hrow"><strong>Ær</strong><span class="cnt ${ewePct > (EWE_T[autumn] || 0) ? 'ok' : 'bad'}">${ewePct > (EWE_T[autumn] || 0) ? 'Uppfyllt' : 'Ekki uppfyllt'}</span></div>
+        <div class="hrow"><span><span class="num2">${eweVM.length}</span><span class="lbl"> / ${ewes.length} bera V eða MV</span></span><span class="lbl">${pct1r(ewePct)}</span></div>
+        <div class="stack">${RIDU_BINS.map(([k, , c]) => eb[k] ? `<div style="width:${eb[k] / ewes.length * 100}%;background:${c}"></div>` : '').join('')}</div>
+        <div class="legend">${RIDU_BINS.filter(([k]) => eb[k]).map(([k, t, c]) => `<span><i style="background:${c}"></i>${t} ${eb[k]}</span>`).join('')}</div>
+        <div class="rpyears">${Object.entries(EWE_T).filter(([y]) => Number(y) >= autumn).map(([y, p]) => { const need = Math.floor(ewes.length * p / 100) + 1, ok = eweVM.length >= need;
+          return `<div class="${ok ? 'ok' : ''}"><small>${y}</small><b>&gt;${p}%</b><span>${ok ? '✓' : 'vantar ' + (need - eweVM.length)}</span></div>`; }).join('')}</div>
+        ${autumn + 5 >= 2031 ? `<div class="lbl rpnote">2031 þurfa líka færri en 10% áa að vera x/x (nú ${pct1r(ewes.length ? xEwes.length / ewes.length * 100 : 0)}).</div>` : ''}
+      </div>` : ''}
+      <div class="todo rptodo">
+        <button type="button" data-rp="moms"><span>Hrútsmæður (V/V, V/MV) eftir kynbótamati</span><span class="cnt ok">${ramMoms.length}</span></button>
+        <button type="button" data-rp="xewes"><span>x/x ær, lægsta kynbótamat fyrst</span><span class="cnt warn">${xEwes.length}</span></button>
+        ${ungen.length ? `<button type="button" data-rp="ungen"><span>Ógreindar eða hálfgreindar ær</span><span class="cnt none">${ungen.length}</span></button>` : ''}
+      </div></div>` : '';
+
     // Samanburður á milli ára: (1) riðuvernd eftir árgöngum, (2) sauðburðarár á móti ári.
     const cohorts = {};
     for (const a of live) { const y = Number(a.year); if (!y) continue; const c = cohorts[y] = cohorts[y] || { n: 0 }; c.n++; const k = genoClass(a.geno); c[k] = (c[k] || 0) + 1; }
@@ -809,7 +875,7 @@
         <div class="counts"><button type="button" class="hbtn" data-herd="all"><div class="big">${live.length}</div><div class="sub2">lifandi gripir ›</div></button>
           <div class="mini"><button type="button" class="hbtn" data-herd="ewes"><b>${ewes.length}</b><span class="sub2">ær</span></button><button type="button" class="hbtn" data-herd="rams"><b>${rams.length}</b><span class="sub2">hrútar</span></button>${lambsYear ? `<button type="button" class="hbtn" data-herd="born"><b>${lambsYear}</b><span class="sub2">fædd ${now.getFullYear()}</span></button>` : ''}${others ? `<button type="button" class="hbtn" data-herd="other"><b>${others}</b><span class="sub2">annað</span></button>` : ''}</div></div>
       </div>
-      <div class="hgrid">${season}${riða}${tiles}${todo}${compare}${slaughterCard}${lambDeathCard}${fjallCard}${ending}${feedHtml}</div>`;
+      <div class="hgrid">${season}${riða}${riduPlan}${tiles}${todo}${compare}${slaughterCard}${lambDeathCard}${fjallCard}${ending}${feedHtml}</div>`;
     el.querySelectorAll('[data-fjyear]').forEach(b => b.addEventListener('click', () => {
       const y = Number(b.dataset.fjyear);
       const cnt = new Map(); for (const d of fjall(y)) { const n = numOf(d.modir); if (n) cnt.set(n, (cnt.get(n) || 0) + 1); }
@@ -823,6 +889,16 @@
       const grp = l => { const m = {}; for (const d of l) { const t = DCAT.find(c => c[0] === dcat(d.afdrif))[1].toLowerCase(); m[t] = (m[t] || 0) + 1; } return Object.entries(m).map(([t, n]) => `${n} ${t}`).join(' · '); };
       listDialog(`Lambadauði ${y}: ${LD[y].dead.length} lömb undan ${byMother.size} ám`, moms, m => esc(grp(byMother.get(m.num))));
     }));
+    const binTxt = a => { const r = rc.get(a.num); return r ? RIDU_BINS.find(b => b[0] === r.bin)[1] + (r.full ? '' : ' (ófullgreind)') : ''; };
+    const blTxt = a => { const b = blupOf(a); return b && b.heild != null ? `kynbótamat ${fmtB(b.heild)}` : 'ekkert kynbótamat'; };
+    el.querySelectorAll('[data-rp]').forEach(b => b.addEventListener('click', () => {
+      const k = b.dataset.rp;
+      if (k === 'ramsbad') listDialog(`Hrútar sem uppfylla ekki markmið ${autumn}`, rNow.bad, a => `${binTxt(a)} · ${blTxt(a)}`);
+      if (k === 'moms') listDialog(`Hrútsmæður (${ramMoms.length}) – með RR-hrút gefa þær V/V eða V/MV hrútlömb`, ramMoms, a => `${binTxt(a)} · ${blTxt(a)} · f. ${esc(a.year || '?')}`);
+      if (k === 'xewes') listDialog(`x/x ær (${xEwes.length}) – lægsta kynbótamat efst`, xEwes.slice().sort((p, q) => ((blupOf(p) || {}).heild ?? 999) - ((blupOf(q) || {}).heild ?? 999)), a => `${blTxt(a)} · f. ${esc(a.year || '?')}`);
+      if (k === 'ungen') listDialog(`Ær sem þarf að arfgerðargreina (${ungen.length})`, ungen, a => `${binTxt(a)} · ${blTxt(a)}`);
+    }));
+    el.querySelectorAll('[data-rpnum]').forEach(b => b.addEventListener('click', () => { const a = byNum.get(b.dataset.rpnum); if (a) { showTab('scan'); show(a, { quiet: true }); } }));
     el.querySelectorAll('[data-slnum]').forEach(tr => tr.addEventListener('click', () => { const a = byNum.get(tr.dataset.slnum); if (a) { showTab('scan'); show(a, { quiet: true }); } }));
     el.querySelectorAll('[data-endyear]').forEach(b => b.addEventListener('click', () => {
       const y = Number(b.dataset.endyear);

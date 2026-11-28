@@ -460,3 +460,21 @@ details.fates summary { font-size: 13px; color: var(--accent); font-weight: 600;
 .kpi.f-bad { background: var(--bad-soft); color: var(--bad); }.kpi.b3 { background: #0f6e56; color: #fff; }
 .kpi.b2 { background: var(--ok-soft); }
 .kpi.b0 { background: var(--bad-soft); }
+/* Riðuáætlun */
+.ridplan .rpsec { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line); }
+.ridplan .rpsec .hrow { margin-bottom: 4px; }
+.rpbar { position: relative; height: 10px; border-radius: 5px; background: rgba(127,127,127,.15); margin: 6px 0; overflow: visible; }
+.rpbar .fill { height: 100%; border-radius: 5px; }
+.rpbar .fill.ok { background: #1d9e75; } .rpbar .fill.bad { background: #e24b4a; }
+.rpbar i { position: absolute; top: -3px; bottom: -3px; width: 2px; background: var(--ink); border-radius: 1px; }
+.rpnote { display: block; margin-top: 4px; font-size: 13px; }
+.linkbtn { background: none; border: 0; padding: 0; min-height: 0; color: var(--accent); font: inherit; font-weight: 600; text-decoration: underline; cursor: pointer; box-shadow: none; }
+.rpchips { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 8px; }
+.rpchips button { display: inline-flex; align-items: center; gap: 5px; min-height: 0; padding: 4px 8px; font-size: 13px; font-weight: 600; border: 1.5px solid; border-radius: 999px; background: var(--surface); color: var(--ink); box-shadow: none; }
+.rpchips i { width: 8px; height: 8px; border-radius: 50%; }
+.rpchips small { color: var(--muted); font-weight: 500; }
+.rpyears { display: grid; grid-template-columns: repeat(auto-fit, minmax(42px, 1fr)); gap: 3px; margin-top: 8px; }
+.rpyears div { display: grid; text-align: center; padding: 4px 2px; border-radius: 8px; background: var(--bad-soft); font-size: 12px; line-height: 1.25; }
+.rpyears div.ok { background: var(--ok-soft); }
+.rpyears small { color: var(--muted); } .rpyears b { font-size: 13px; }
+.rptodo { margin-top: 12px; }
