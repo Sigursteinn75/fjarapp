@@ -498,3 +498,10 @@ details.fates summary { font-size: 13px; color: var(--accent); font-weight: 600;
 .phthumb { flex: 0 0 auto; padding: 0; width: 64px; height: 64px; min-height: 0; border-radius: 8px; border: 2px solid transparent; overflow: hidden; background: none; box-shadow: none; }
 .phthumb.on { border-color: var(--accent); }
 .phthumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+/* Mynd af hrút í hrútavali – smámynd hægra megin */
+.ramopt.hasimg { display: flow-root; }
+.ramopt.hasimg > .sub, .ramopt.hasimg > .kinwarn { display: block; }
+.ramopt.hasimg > * + * { margin-top: 2px; }
+.ramopt .ramimg { float: right; width: 92px; height: 68px; margin: 0 0 4px 10px; border-radius: 8px; overflow: hidden; background: #0001; }
+.ramopt .ramimg[hidden] { display: none; }
+.ramopt .ramimg img { width: 100%; height: 100%; object-fit: cover; object-position: center 35%; display: block; }

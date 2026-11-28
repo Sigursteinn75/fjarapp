@@ -20,7 +20,7 @@
   // ---------- Hjálparföll ----------
   const $ = s => document.querySelector(s);
   const on = (s, ev, fn) => { const el = document.querySelector(s); if (el) el.addEventListener(ev, fn); else console.warn('Vantar ' + s); };
-  const APP_VERSION = '2026-11-28w';
+  const APP_VERSION = '2026-11-28x';
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const p2 = n => String(n).padStart(2, '0');
   const fmtTime = ts => { const d = new Date(ts); return `${p2(d.getHours())}:${p2(d.getMinutes())}`; };
@@ -1074,7 +1074,7 @@
         ${a.farm && a.status !== OTHER_FARM ? `<div><dt>Bú</dt><dd>${esc(a.farm)}</dd></div>` : ''}
       </dl>
       ${blupInfo}
-      ${canTrait && mode === 'cloud' ? '<div class="photos"></div>' : ''}
+      ${(canTrait || a.status === 'Sæðingarhrútur') && mode === 'cloud' ? '<div class="photos"></div>' : ''}
       ${fangInfo}
       ${fetusInfo}
       ${prodInfo}
@@ -1198,10 +1198,22 @@
     }
     return p => (urlCache.get(p) || {}).url || '';
   }
+  // Sæðingarhrútar fá sérstakan lykil (S:26-841) svo mynd þeirra lendi aldrei á eigin grip með sama valnúmer
+  const isAi = a => a.status === 'Sæðingarhrútur';
+  const photoKey = a => isAi(a) ? 'S:' + a.num : a.num;
+  const photoDir = a => isAi(a) ? 'saedingarhrutar/' + a.num : a.num;
+  const fromCatalog = p => /^saedingarhrutar\/[^/]+\.jpg$/.test(p.slod);   // mynd úr hrútaskrá
+  // Smámyndir í hrútavali: <span class="ramimg" data-ph="lykill">
+  async function fillThumbs(root) {
+    const els = [...root.querySelectorAll('[data-ph]')].filter(e => (photos.get(e.dataset.ph) || []).length);
+    if (!els.length) return;
+    const url = await signedUrls(els.map(e => photos.get(e.dataset.ph)[0].slod));
+    for (const e of els) { const u = url(photos.get(e.dataset.ph)[0].slod); if (u) { e.innerHTML = `<img src="${esc(u)}" alt="" loading="lazy">`; e.hidden = false; e.closest('.ramopt')?.classList.add('hasimg'); } }
+  }
   async function renderPhotos(a, box, sel = 0) {
     if (!box) return;
     if (!photosOk) { box.innerHTML = '<div class="phhead"><h4>Myndir</h4></div><p class="sub">Myndageymsla er ekki uppsett – keyra þarf supabase/2026-11-28_myndir.sql í Supabase.</p>'; return; }
-    const list = photos.get(a.num) || [];
+    const list = photos.get(photoKey(a)) || [];
     sel = Math.max(0, Math.min(sel, list.length - 1));
     const head = `<div class="phhead"><h4>Myndir${list.length > 1 ? ` (${list.length})` : ''}</h4><label class="phadd">＋ Bæta við mynd<input type="file" accept="image/*"></label></div>`;
     if (!list.length) box.innerHTML = head + '<p class="sub">Engin mynd enn. Taktu mynd eða veldu úr myndasafni símans.</p>';
@@ -1211,7 +1223,7 @@
       if (!box.isConnected) return;
       const cur = list[sel];
       box.querySelector('.phmain').innerHTML = `<img src="${esc(url(cur.slod))}" alt="Mynd af ${esc(label(a))}">
-        <div class="phmeta"><span>${esc(fmtIsDate(String(cur.tekin).slice(0, 10)))}${cur.by && cur.by !== userEmail ? ' · ' + esc(cur.by.split('@')[0]) : ''}</span><button type="button" class="linkbtn phdel">Eyða mynd</button></div>`;
+        <div class="phmeta"><span>${fromCatalog(cur) ? 'Mynd úr hrútaskrá 2026–2027' : esc(fmtIsDate(String(cur.tekin).slice(0, 10))) + (cur.by && cur.by !== userEmail ? ' · ' + esc(cur.by.split('@')[0]) : '')}</span><button type="button" class="linkbtn phdel">Eyða mynd</button></div>`;
       const th = box.querySelector('.phthumbs');
       if (th) th.innerHTML = list.map((p, i) => `<button type="button" class="phthumb${i === sel ? ' on' : ''}" data-i="${i}" aria-label="Mynd ${i + 1}"><img src="${esc(url(p.slod))}" alt=""></button>`).join('');
       box.querySelectorAll('.phthumb').forEach(b => b.addEventListener('click', () => renderPhotos(a, box, Number(b.dataset.i))));
@@ -1239,13 +1251,14 @@
     box.querySelector('.phadd')?.classList.add('busy');
     try {
       const blob = await shrinkImage(file);
-      const slod = `${a.num}/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.jpg`;
+      const key = photoKey(a);
+      const slod = `${photoDir(a)}/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.jpg`;
       const up = await sb.storage.from('myndir').upload(slod, blob, { contentType: 'image/jpeg', upsert: false });
       if (up.error) throw up.error;
-      const ins = await sb.from('myndir').insert({ num: a.num, slod }).select('id,num,slod,tekin,skrad_af').single();
+      const ins = await sb.from('myndir').insert({ num: key, slod }).select('id,num,slod,tekin,skrad_af').single();
       if (ins.error) { await sb.storage.from('myndir').remove([slod]); throw ins.error; }
-      if (!photos.has(a.num)) photos.set(a.num, []);
-      if (!photos.get(a.num).some(p => p.id === ins.data.id)) photos.get(a.num).unshift({ id: ins.data.id, slod, tekin: ins.data.tekin, by: ins.data.skrad_af });
+      if (!photos.has(key)) photos.set(key, []);
+      if (!photos.get(key).some(p => p.id === ins.data.id)) photos.get(key).unshift({ id: ins.data.id, slod, tekin: ins.data.tekin, by: ins.data.skrad_af });
       renderPhotos(a, box, 0);
     } catch (e) { alert('Ekki tókst að vista myndina: ' + (e.message || e)); renderPhotos(a, box); }
   }
@@ -1254,7 +1267,7 @@
     const r = await sb.from('myndir').update({ eytt: true }).eq('id', p.id);
     if (r.error) { alert('Ekki tókst að eyða myndinni: ' + r.error.message); return; }
     await sb.storage.from('myndir').remove([p.slod]);
-    photos.set(a.num, (photos.get(a.num) || []).filter(x => x.id !== p.id));
+    photos.set(photoKey(a), (photos.get(photoKey(a)) || []).filter(x => x.id !== p.id));
     renderPhotos(a, box, 0);
   }
 
@@ -1469,6 +1482,7 @@
     const ramBtn = ({ r, o, k, F, rb, ex, sc }) => `
           <button type="button" class="ramopt${k.length || F >= 0.0625 ? ' kin' : ''}" data-ram="${esc(r.num)}" data-grp="${esc(r.horns || '')}"
             data-s-best="${sc}" data-s-rida="${o.score * 1000 + (ex ?? 0)}" data-s-blup="${ex ?? -1}" data-s-f="${-F}">
+            <span class="ramimg" data-ph="${esc(photoKey(r))}" hidden></span>
             <span class="ramhead"><strong>${esc(label(r))}</strong><span class="gchip ${genoInfo(r.geno).cls}">${esc(r.geno || '–')}</span></span>
             ${r.status === 'Sæðingarhrútur' ? `<span class="sub">${esc(r.horns || '')} · ${esc(r.note || '')}</span>` : ''}
             <span class="ramkpi">
@@ -1527,6 +1541,7 @@
       $('#dlgTitle').textContent = `Fang – ${label(ewe)}`;
       $('#dlgOk').textContent = 'Vista fang';
       $('#dlgBody').innerHTML = body;
+      fillThumbs($('#dlgBody'));
       let chosen = '';
       dlg.querySelectorAll('.ramopt').forEach(b => b.addEventListener('click', () => {
         chosen = b.dataset.ram; dlg.querySelector('[name=ramfree]').value = '';
