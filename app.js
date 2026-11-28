@@ -20,7 +20,7 @@
   // ---------- Hjálparföll ----------
   const $ = s => document.querySelector(s);
   const on = (s, ev, fn) => { const el = document.querySelector(s); if (el) el.addEventListener(ev, fn); else console.warn('Vantar ' + s); };
-  const APP_VERSION = '2026-11-28u';
+  const APP_VERSION = '2026-11-28v';
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const p2 = n => String(n).padStart(2, '0');
   const fmtTime = ts => { const d = new Date(ts); return `${p2(d.getHours())}:${p2(d.getMinutes())}`; };
@@ -206,7 +206,7 @@
       case 'ai.upsert':
         return ok(await sb.from('saedingarhrutar').upsert(p.rows, { onConflict: 'num' }));
       case 'gripir.patch':
-        return ok(await sb.from('gripir').update({ litur: p.litur, horn: p.horn, handbreytt: p.handbreytt }).eq('num', p.num));
+        { const { num, ...f } = p; return ok(await sb.from('gripir').update(f).eq('num', num)); }
       case 'gripir.upsert': {
         // Reitir sem hefur verið breytt í appinu (handbreytt) halda gildinu sínu þegar gögn eru uppfærð úr Fjárvís.
         const keep = new Map();
@@ -400,6 +400,12 @@
       a.color = color; a.horns = horns; a.edited = [...new Set([...(a.edited || []), ...ch])];
       saveLocal();
       if (mode === 'cloud') enqueue({ k: 'gripir.patch', p: { num: a.num, litur: color || null, horn: horns || null, handbreytt: a.edited } });
+    },
+    setName(a, name) {
+      if (name === (a.name || '')) return;
+      a.name = name; a.edited = [...new Set([...(a.edited || []), 'nafn'])];
+      saveLocal();
+      if (mode === 'cloud') enqueue({ k: 'gripir.patch', p: { num: a.num, nafn: name || null, handbreytt: a.edited } });
     },
     setAlerts(num, list) {
       if (list.length) alerts[num] = list; else delete alerts[num];
@@ -1009,7 +1015,7 @@
     const parentLink = ref => { const n = numOf(ref); const p = n ? byNum.get(n) : null;
       const pb = p ? blupOf(p) : n ? ramBlup(n) : null;
       const badge = pb && pb.heild != null ? ` <span class="blb ${blCls(pb.heild)}" title="Kynbótamat (heildareinkunn)">${fmtB(pb.heild)}</span>` : '';
-      return p ? `<button type="button" class="plink" data-num="${esc(n)}">${esc(ref)} ›</button>${badge}` : esc(ref || '–') + badge; };
+      return p ? `<button type="button" class="plink" data-num="${esc(n)}">${esc(p.name ? n + ' ' + p.name : ref)} ›</button>${badge}` : esc(ref || '–') + badge; };
     // Kynbótamat (BLUP) úr Fjárvís
     const bl = blupOf(a);
     const blupInfo = bl ? (() => {
@@ -1048,7 +1054,7 @@
       ${a.status === OTHER_FARM ? `<div class="notice">Forfaðir af öðru búi${a.farm ? ': ' + esc(a.farm) : ''} (úr ættartré Fjárvís)</div>` : ''}
       ${a.isLamb ? `<div class="notice">Lamb skráð í appinu – fætt ${esc(fmtIsDate(a.birth))}${a.lambNote ? ' · ' + esc(a.lambNote) : ''}</div>` : ''}
       ${opts.repeat ? `<div class="notice">Þegar skönnuð í þessari talningu kl. ${fmtTime(seen)}</div>` : ''}
-      <div class="idrow"><span class="num">${esc(a.isLamb && a.num.startsWith('L-') ? 'Lamb' : a.num)}</span><span class="name">${esc(a.name || (a.isLamb ? '' : '(nafnlaus)'))}</span></div>
+      <div class="idrow"><span class="num">${esc(a.isLamb && a.num.startsWith('L-') ? 'Lamb' : a.num)}</span><span class="name">${esc(a.name || (a.isLamb ? '' : '(nafnlaus)'))}</span>${canTrait ? `<button type="button" class="editbtn" data-act="name" aria-label="${a.name ? 'Breyta nafni' : 'Setja inn nafn'}">✎</button>` : ''}</div>
       <div class="eid">${esc(a.eid || 'Ekkert örmerki')}</div>
       <div class="geno ${g.cls}"><span class="code">${esc(a.geno || '–')}</span><div><strong>Riðuarfgerð</strong><small>${esc(g.text)}</small></div></div>
       <dl class="facts">
@@ -1173,8 +1179,22 @@
     show(a, { quiet: true });
   }
 
+  // Nafn á kind – vistast í gripir.nafn og merkist handbreytt (uppfærsla úr Fjárvís skrifar ekki yfir það)
+  async function editName(a) {
+    const v = await dialog(`Nafn – ${a.num}`, `
+      <label class="fl">Nafn<input name="v" type="text" maxlength="30" autocomplete="off" autocapitalize="words" value="${esc(a.name || '')}" placeholder="t.d. Gjöf"></label>
+      <p class="lbl">Tómt nafn = nafnlaus. Breytingin helst þótt gögn séu uppfærð úr Fjárvís. Mundu að skrá nafnið líka í Fjárvís.</p>`);
+    if (v == null) return;
+    const name = v.replace(/\s+/g, ' ').trim();
+    const dup = name && live.find(x => x !== a && x.name && x.name.toLowerCase() === name.toLowerCase());
+    if (dup && !confirm(`${dup.num} heitir líka ${dup.name}. Vista samt?`)) return;
+    ops.setName(a, name);
+    show(a, { quiet: true });
+  }
+
   async function action(act) {
     const a = current; if (!a) return;
+    if (act === 'name') return editName(a);
     if (act === 'alert') return editAlerts(a);
     if (act === 'tree') return openPedigree(a);
     if (act === 'traits') return editTraits(a);
@@ -1299,7 +1319,10 @@
   // Ættir úr gripum appsins (Fjárvís-ættartré) og, þar sem foreldra vantar, úr kynbótamatsskrá hrúta (fadir/modir).
   // Valnúmer endurtaka sig milli búa: foreldri úr hrútaskránni sem passar ekki við nafn gripar hjá okkur fær sérstakan lykil.
   const refKey = ref => { const n = numOf(ref); if (!n) return null; const nm = String(ref).trim().split(' ').slice(1).join(' ');
-    const a = byNum.get(n); return a && (!nm || !a.name || a.name === nm) ? n : 'x:' + String(ref).trim(); };
+    const a = byNum.get(n); if (!a) return 'x:' + String(ref).trim();
+    // Nafn getur verið breytt í appinu – berum líka saman við nafnið í Fjárvís (kynbótamatsfærsla gripsins)
+    const fj = (((a.fid && BL.byId.get(Number(a.fid))) || {}).gripur || '').split(' ').slice(1).join(' ');
+    return !nm || !a.name || a.name === nm || fj === nm ? n : 'x:' + String(ref).trim(); };
   function pedParents(key) {
     if (key.startsWith('x:')) {
       const ref = key.slice(2), l = BL.rams.get(numOf(ref)) || [];
