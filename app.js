@@ -20,7 +20,7 @@
   // ---------- Hjálparföll ----------
   const $ = s => document.querySelector(s);
   const on = (s, ev, fn) => { const el = document.querySelector(s); if (el) el.addEventListener(ev, fn); else console.warn('Vantar ' + s); };
-  const APP_VERSION = '2026-11-28v';
+  const APP_VERSION = '2026-11-28w';
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const p2 = n => String(n).padStart(2, '0');
   const fmtTime = ts => { const d = new Date(ts); return `${p2(d.getHours())}:${p2(d.getMinutes())}`; };
@@ -117,6 +117,7 @@
   const RIDU_BINS = [['VV', 'V/V', '#0f6e56'], ['VMV', 'V/MV', '#1d9e75'], ['V', 'V/x', '#5dcaa5'], ['MVMV', 'MV/MV', '#378add'], ['MV', 'MV/x', '#85b7eb'], ['x', 'x/x', '#ef9f27'], ['risk', 'VRQ', '#e24b4a'], ['empty', 'ógreind', '#c9c7bd']];
   const blCls = v => v == null ? '' : v >= 110 ? 'b3' : v >= 105 ? 'b2' : v >= 95 ? 'b1' : 'b0';
   const fmtB = v => v == null ? '–' : String(Math.round(v));
+  let photos = new Map(), photosOk = false;   // myndir af gripum: num -> [ { id, slod, tekin, by } ] (nýjasta fyrst)
   let colorList = [], hornList = [];   // vallistar úr töflum litir og hornalag: [ { heiti, kodi, rodun } ]
   const traitVal = r => r.kodi != null ? `${r.kodi} ${r.heiti}` : r.heiti;
   const byEid = new Map(), byNum = new Map();
@@ -285,6 +286,12 @@
       const srt = l => l.sort((x, y) => (x.rodun ?? x.kodi ?? 999) - (y.rodun ?? y.kodi ?? 999) || x.heiti.localeCompare(y.heiti));
       colorList = li.error ? [] : srt(li.data); hornList = ho.error ? [] : srt(ho.data);
     } catch (e) { colorList = []; hornList = []; }
+    try {
+      const ph = await all(() => sb.from('myndir').select('id,num,slod,tekin,skrad_af').eq('eytt', false).order('tekin', { ascending: false }).order('id'));
+      photos = new Map();
+      for (const r of ph) { if (!photos.has(r.num)) photos.set(r.num, []); photos.get(r.num).push({ id: r.id, slod: r.slod, tekin: r.tekin, by: r.skrad_af }); }
+      photosOk = true;
+    } catch (e) { photosOk = false; console.warn('myndir:', e.message); }
     ARF.byId.clear(); ARF.byNum.clear();
     try {
       for (const r of await all(() => sb.from('arfgerdir').select('id,num,flag1,flag2').order('id'))) {
@@ -1067,6 +1074,7 @@
         ${a.farm && a.status !== OTHER_FARM ? `<div><dt>Bú</dt><dd>${esc(a.farm)}</dd></div>` : ''}
       </dl>
       ${blupInfo}
+      ${canTrait && mode === 'cloud' ? '<div class="photos"></div>' : ''}
       ${fangInfo}
       ${fetusInfo}
       ${prodInfo}
@@ -1085,6 +1093,7 @@
       </div>
       ${mine.length ? `<div class="recent"><h4>Síðustu atburðir</h4><ul class="list">${mine.map(e => `<li><span>${esc(typeLabel(e.type))}: <strong>${esc(e.value)}</strong></span><span class="sub">${fmtDT(e.ts)}${e.by && e.by !== userEmail ? ' · ' + esc(e.by.split('@')[0]) : ''}</span></li>`).join('')}</ul></div>` : ''}`;
     card.querySelectorAll('[data-act]').forEach(b => b.addEventListener('click', () => action(b.dataset.act)));
+    renderPhotos(a, card.querySelector('.photos'));
     card.querySelectorAll('.plink[data-num]').forEach(b => b.addEventListener('click', () => { const x = byNum.get(b.dataset.num); if (x) { show(x, { quiet: true }); window.scrollTo(0, 0); } }));
     card.querySelectorAll('.kchip[data-num]').forEach(b => b.addEventListener('click', () => { const x = byNum.get(b.dataset.num); if (x) { show(x, { quiet: true }); window.scrollTo(0, 0); } }));
     card.querySelectorAll('[data-fetus]').forEach(b => b.addEventListener('click', () => {
@@ -1177,6 +1186,76 @@
     const v = await p; if (v == null) return;
     ops.setTraits(a, $('#dlgBody [name=litur]').value, $('#dlgBody [name=horn]').value);
     show(a, { quiet: true });
+  }
+
+  // Myndir af gripum – lokuð geymsla í Supabase (bucket "myndir") + taflan myndir. Krefst nettengingar.
+  const urlCache = new Map();   // slod -> { url, exp }
+  async function signedUrls(paths) {
+    const need = paths.filter(p => !((urlCache.get(p) || {}).exp > Date.now()));
+    if (need.length) {
+      const r = await sb.storage.from('myndir').createSignedUrls(need, 3600);
+      if (!r.error) for (const x of r.data) if (x.signedUrl) urlCache.set(x.path, { url: x.signedUrl, exp: Date.now() + 3300e3 });
+    }
+    return p => (urlCache.get(p) || {}).url || '';
+  }
+  async function renderPhotos(a, box, sel = 0) {
+    if (!box) return;
+    if (!photosOk) { box.innerHTML = '<div class="phhead"><h4>Myndir</h4></div><p class="sub">Myndageymsla er ekki uppsett – keyra þarf supabase/2026-11-28_myndir.sql í Supabase.</p>'; return; }
+    const list = photos.get(a.num) || [];
+    sel = Math.max(0, Math.min(sel, list.length - 1));
+    const head = `<div class="phhead"><h4>Myndir${list.length > 1 ? ` (${list.length})` : ''}</h4><label class="phadd">＋ Bæta við mynd<input type="file" accept="image/*"></label></div>`;
+    if (!list.length) box.innerHTML = head + '<p class="sub">Engin mynd enn. Taktu mynd eða veldu úr myndasafni símans.</p>';
+    else {
+      box.innerHTML = head + '<div class="phmain"><div class="phload">Sæki mynd…</div></div>' + (list.length > 1 ? '<div class="phthumbs"></div>' : '');
+      const url = await signedUrls(list.map(p => p.slod));
+      if (!box.isConnected) return;
+      const cur = list[sel];
+      box.querySelector('.phmain').innerHTML = `<img src="${esc(url(cur.slod))}" alt="Mynd af ${esc(label(a))}">
+        <div class="phmeta"><span>${esc(fmtIsDate(String(cur.tekin).slice(0, 10)))}${cur.by && cur.by !== userEmail ? ' · ' + esc(cur.by.split('@')[0]) : ''}</span><button type="button" class="linkbtn phdel">Eyða mynd</button></div>`;
+      const th = box.querySelector('.phthumbs');
+      if (th) th.innerHTML = list.map((p, i) => `<button type="button" class="phthumb${i === sel ? ' on' : ''}" data-i="${i}" aria-label="Mynd ${i + 1}"><img src="${esc(url(p.slod))}" alt=""></button>`).join('');
+      box.querySelectorAll('.phthumb').forEach(b => b.addEventListener('click', () => renderPhotos(a, box, Number(b.dataset.i))));
+      const img = box.querySelector('.phmain img');
+      img.addEventListener('click', () => img.classList.toggle('zoom'));   // ýta á mynd = fylla skjáinn, ýta aftur = loka
+      box.querySelector('.phdel').addEventListener('click', () => deletePhoto(a, cur, box));
+    }
+    const inp = box.querySelector('input[type=file]');
+    inp.addEventListener('change', () => { const f = inp.files[0]; if (f) uploadPhoto(a, f, box); });
+  }
+  // Minnka mynd í mest 1600 px og vista sem JPEG (~200–400 KB) – sparar geymslu og gagnamagn
+  async function shrinkImage(file, max = 1600) {
+    const src = URL.createObjectURL(file);
+    try {
+      const img = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => rej(new Error('Næ ekki að lesa myndina')); i.src = src; });
+      const s = Math.min(1, max / Math.max(img.naturalWidth, img.naturalHeight));
+      const c = document.createElement('canvas'); c.width = Math.round(img.naturalWidth * s); c.height = Math.round(img.naturalHeight * s);
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+      return await new Promise((res, rej) => c.toBlob(b => b ? res(b) : rej(new Error('Næ ekki að þjappa myndinni')), 'image/jpeg', 0.82));
+    } finally { URL.revokeObjectURL(src); }
+  }
+  async function uploadPhoto(a, file, box) {
+    if (!navigator.onLine) { alert('Ekkert netsamband. Myndir þarf að senda á meðan síminn er nettengdur.'); return; }
+    const h = box.querySelector('.phhead h4'); if (h) h.textContent = 'Sendi mynd…';
+    box.querySelector('.phadd')?.classList.add('busy');
+    try {
+      const blob = await shrinkImage(file);
+      const slod = `${a.num}/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.jpg`;
+      const up = await sb.storage.from('myndir').upload(slod, blob, { contentType: 'image/jpeg', upsert: false });
+      if (up.error) throw up.error;
+      const ins = await sb.from('myndir').insert({ num: a.num, slod }).select('id,num,slod,tekin,skrad_af').single();
+      if (ins.error) { await sb.storage.from('myndir').remove([slod]); throw ins.error; }
+      if (!photos.has(a.num)) photos.set(a.num, []);
+      if (!photos.get(a.num).some(p => p.id === ins.data.id)) photos.get(a.num).unshift({ id: ins.data.id, slod, tekin: ins.data.tekin, by: ins.data.skrad_af });
+      renderPhotos(a, box, 0);
+    } catch (e) { alert('Ekki tókst að vista myndina: ' + (e.message || e)); renderPhotos(a, box); }
+  }
+  async function deletePhoto(a, p, box) {
+    if (!confirm('Eyða þessari mynd? Það er ekki hægt að afturkalla.')) return;
+    const r = await sb.from('myndir').update({ eytt: true }).eq('id', p.id);
+    if (r.error) { alert('Ekki tókst að eyða myndinni: ' + r.error.message); return; }
+    await sb.storage.from('myndir').remove([p.slod]);
+    photos.set(a.num, (photos.get(a.num) || []).filter(x => x.id !== p.id));
+    renderPhotos(a, box, 0);
   }
 
   // Nafn á kind – vistast í gripir.nafn og merkist handbreytt (uppfærsla úr Fjárvís skrifar ekki yfir það)
