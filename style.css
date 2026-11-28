@@ -445,3 +445,18 @@ details.fates summary { font-size: 13px; color: var(--accent); font-weight: 600;
 .herdtable .hn.blv { display: inline-block; padding: 0 5px; border-radius: 5px; color: inherit; }
 .herdtable .hn.blv.b3 { color: #fff; }.herdtable th:nth-child(1) { width: 18%; } .herdtable th:nth-child(2) { width: 11%; } .herdtable th:nth-child(3), .herdtable th:nth-child(4) { width: 16%; }
 .herdtable th:nth-child(5) { width: 10%; } .herdtable th:nth-child(6) { width: 13%; } .herdtable th:nth-child(7) { width: 16%; }
+/* Snjallt hrútaval */
+.ramsort { margin: 6px 0 8px; }
+.ramsort { grid-template-columns: repeat(4, 1fr); }
+.segctl.ramsort > button { font-size: 12.5px; min-height: 34px; padding: 0 2px; }
+.ramkpi { display: flex; flex-wrap: wrap; gap: 4px; margin: 4px 0 2px; }
+.kpi { display: inline-flex; align-items: baseline; gap: 4px; padding: 2px 7px; border-radius: 7px; font-size: 13px; background: rgba(127,127,127,.08); }
+.kpi small { font-size: 11px; color: var(--muted); }
+.kpi b { font-variant-numeric: tabular-nums; }
+.kpi.b3 small { color: #d6f2e8; }
+.kpi.f-ok { background: var(--ok-soft); }
+.kpi.f-mid { background: rgba(127,127,127,.08); }
+.kpi.f-warn { background: #fde9c8; color: #6b4300; }
+.kpi.f-bad { background: var(--bad-soft); color: var(--bad); }.kpi.b3 { background: #0f6e56; color: #fff; }
+.kpi.b2 { background: var(--ok-soft); }
+.kpi.b0 { background: var(--bad-soft); }

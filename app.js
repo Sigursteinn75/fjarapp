@@ -20,7 +20,7 @@
   // ---------- Hjálparföll ----------
   const $ = s => document.querySelector(s);
   const on = (s, ev, fn) => { const el = document.querySelector(s); if (el) el.addEventListener(ev, fn); else console.warn('Vantar ' + s); };
-  const APP_VERSION = '2026-11-28r';
+  const APP_VERSION = '2026-11-28s';
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const p2 = n => String(n).padStart(2, '0');
   const fmtTime = ts => { const d = new Date(ts); return `${p2(d.getHours())}:${p2(d.getMinutes())}`; };
@@ -246,7 +246,7 @@
     } catch (e) { console.warn('lamba_afdrif:', e.message); lambDeaths = []; }
     BL.byId.clear(); BL.farm.clear(); BL.rams.clear(); BL.updated = '';
     try {
-      const kb = await all(() => sb.from('kynbotamat').select('id,num,gripur,kyn,stada,heild,skrokk,gerd,omvodvi,fita,omfita,frjosemi,mjolk,fallth_b,fallth_m,riduonaemi,stadsetning,hrutur_tegund,uppruni,uppfaert')
+      const kb = await all(() => sb.from('kynbotamat').select('id,num,gripur,kyn,stada,heild,skrokk,gerd,omvodvi,fita,omfita,frjosemi,mjolk,fallth_b,fallth_m,riduonaemi,fadir,modir,stadsetning,hrutur_tegund,uppruni,uppfaert')
         .neq('num', '').order('id'));
       for (const r of kb) {
         for (const k of ['heild', 'skrokk']) if (r[k] != null) r[k] = Number(r[k]);
@@ -1170,6 +1170,43 @@
     return w;
   }
 
+  // Skyldleikarækt (Wright): F lambs = skyldleiki (coancestry) ærinnar og hrútsins, reiknað endurkvæmt yfir allt ættartréð.
+  // Ættir úr gripum appsins (Fjárvís-ættartré) og, þar sem foreldra vantar, úr kynbótamatsskrá hrúta (fadir/modir).
+  // Valnúmer endurtaka sig milli búa: foreldri úr hrútaskránni sem passar ekki við nafn gripar hjá okkur fær sérstakan lykil.
+  const refKey = ref => { const n = numOf(ref); if (!n) return null; const nm = String(ref).trim().split(' ').slice(1).join(' ');
+    const a = byNum.get(n); return a && (!nm || !a.name || a.name === nm) ? n : 'x:' + String(ref).trim(); };
+  function pedParents(key) {
+    if (key.startsWith('x:')) {
+      const ref = key.slice(2), l = BL.rams.get(numOf(ref)) || [];
+      const r = l.find(x => x.gripur === ref); return r ? [refKey(r.fadir), refKey(r.modir)] : [null, null];
+    }
+    const a = byNum.get(key); if (!a) return [null, null];
+    let s = numOf(a.sire) || null, d = numOf(a.dam) || null;
+    if (!s || !d) { const b = blupOf(a); if (b) { if (!s && b.fadir) s = refKey(b.fadir); if (!d && b.modir) d = refKey(b.modir); } }
+    return [s, d];
+  }
+  function makeKin() {
+    const P = new Map(), G = new Map(), C = new Map();
+    const par = k => { if (!P.has(k)) P.set(k, pedParents(k)); return P.get(k); };
+    const onPath = new Set();
+    const gen = k => { if (!k) return 0; if (G.has(k)) return G.get(k); if (onPath.has(k)) return 0; onPath.add(k);
+      const [s, d] = par(k); const g = 1 + Math.max(gen(s), gen(d)); onPath.delete(k); G.set(k, g); return g; };
+    const F = k => { const [s, d] = par(k); return s && d ? f(s, d, 0) : 0; };
+    function f(x, y, depth) {
+      if (!x || !y || depth > 40) return 0;
+      if (x === y) return (1 + F(x)) / 2;
+      const key = x < y ? x + '|' + y : y + '|' + x;
+      if (C.has(key)) return C.get(key);
+      if (gen(x) < gen(y)) [x, y] = [y, x];       // brjóta upp yngri gripinn (forfaðir hefur alltaf lægri kynslóðatölu)
+      const [s, d] = par(x);
+      const v = (f(s, y, depth + 1) + f(d, y, depth + 1)) / 2;
+      C.set(key, v); return v;
+    }
+    return { lambF: (ewe, ram) => f(ewe.num, ram.num, 0), F: a => F(a.num) };
+  }
+  const fCls = F => F >= 0.0625 ? 'bad' : F >= 0.03125 ? 'warn' : F >= 0.01 ? 'mid' : 'ok';
+  const fTxt = F => F <= 0 ? '0%' : F < 0.0005 ? '<0,1%' : (F * 100).toFixed(F < 0.1 ? 1 : 0).replace('.', ',') + '%';
+
   const METHODS = { natturulegt: 'Náttúrulegt', saeding: 'Sæðing', hopur: 'Hópfang' };
 
   // Dagsetning með einu ýti: Í dag / Í gær / Fyrradag / Annar dagur (dagatal aðeins ef þarf).
@@ -1202,20 +1239,36 @@
 
   const fangDlg = (() => {
     let resolveFn = null;
-    const ramBtn = ({ r, o, k }) => `
-          <button type="button" class="ramopt${k.length ? ' kin' : ''}" data-ram="${esc(r.num)}" data-grp="${esc(r.horns || '')}">
+    const ramBtn = ({ r, o, k, F, rb, ex, sc }) => `
+          <button type="button" class="ramopt${k.length || F >= 0.0625 ? ' kin' : ''}" data-ram="${esc(r.num)}" data-grp="${esc(r.horns || '')}"
+            data-s-best="${sc}" data-s-rida="${o.score * 1000 + (ex ?? 0)}" data-s-blup="${ex ?? -1}" data-s-f="${-F}">
             <span class="ramhead"><strong>${esc(label(r))}</strong><span class="gchip ${genoInfo(r.geno).cls}">${esc(r.geno || '–')}</span></span>
             ${r.status === 'Sæðingarhrútur' ? `<span class="sub">${esc(r.horns || '')} · ${esc(r.note || '')}</span>` : ''}
+            <span class="ramkpi">
+              ${ex != null ? `<span class="kpi ${blCls(ex)}" title="Vænt kynbótamat lambs = meðaltal ærinnar og hrútsins"><small>Lamb</small><b>${fmtB(ex)}</b></span>` : ''}
+              ${rb && rb.heild != null ? `<span class="kpi ${blCls(rb.heild)}" title="Kynbótamat hrútsins (heildareinkunn)"><small>Hrútur</small><b>${fmtB(rb.heild)}</b></span>` : '<span class="kpi"><small>Hrútur</small><b>–</b></span>'}
+              <span class="kpi f-${fCls(F)}" title="Skyldleikarækt lambsins (Wright)"><small>Skyldl.</small><b>${fTxt(F)}</b></span>
+              ${o.pR ? `<span class="kpi ${o.pR >= 100 ? 'b3' : o.pR >= 50 ? 'b2' : 'b1'}" title="Hlutfall lamba sem fá ARR"><small>ARR</small><b>${o.pR}%</b></span>` : ''}
+            </span>
+            ${rb && (rb.frjosemi != null || rb.gerd != null) ? `<span class="sub">Hrútur: frjósemi ${fmtB(rb.frjosemi)} · mjólk ${fmtB(rb.mjolk)} · gerð ${fmtB(rb.gerd)} · ómvöðvi ${fmtB(rb.omvodvi)} · fita ${fmtB(rb.fita)}</span>` : ''}
             <span class="sub">Lömb: ${esc(offspringText(o))}</span>
             ${(os => os.tot ? `<span class="sub offs">Afkvæmi á búinu: ${os.tot} lömb · dauði ${pct1(os.deadPct)}${os.kg != null ? ` · ${kgTxt(os.kg)} kg · ${gerdTxt(os.gerd)}` : ''}</span>` : '')(offspringStats(r.num, 'fadir'))}
             <span class="sub">${o.pR ? `<b>${o.pR}%</b> fá ARR${o.pRR ? ` · ${o.pRR}% RR` : ''}` : 'Ekkert lamb fær ARR'}${o.unknown ? ` · ${o.unknown}% óvíst` : ''}</span>
             ${k.map(t => `<span class="kinwarn">⚠ ${esc(t)}</span>`).join('')}
           </button>`;
-    const rank = (list, ewe) => list.map(r => ({ r, o: offspring(ewe.geno, r.geno), k: kinship(ewe, r.num) }))
-      .sort((a, b) => (a.k.length ? 1 : 0) - (b.k.length ? 1 : 0) || b.o.score - a.o.score);
+    // Besta val = vænt kynbótamat lambs + riðuvernd − skyldleikarækt. Mjög skyldir hrútar (F ≥ 12,5% eða bein skyldleikatengsl) neðst.
+    const rank = (list, ewe, kin) => { const eb = blupOf(ewe); const eH = eb && eb.heild != null ? eb.heild : null;
+      return list.map(r => { const o = offspring(ewe.geno, r.geno), k = kinship(ewe, r.num), F = kin.lambF(ewe, r);
+        const rb = blupOf(r) || ramBlup(r.num, r); const rH = rb && rb.heild != null ? rb.heild : null;
+        const ex = rH != null ? (eH != null ? (eH + rH) / 2 : rH) : null;
+        const sc = Math.round(((ex ?? 95) + o.pR / 10 + o.pRR / 20 + o.pT / 30 - F * 100 - (k.length || F >= 0.125 ? 1000 : 0)) * 10) / 10;
+        return { r, o, k, F, rb, ex: eH != null ? ex : null, sc }; })
+      .sort((a, b) => b.sc - a.sc); };
     async function open(ewe) {
-      const rams = rank(live.filter(a => a.sex === 'Hrútur'), ewe);
-      const ai = rank(aiAnimals, ewe);
+      const kin = makeKin();
+      const rams = rank(live.filter(a => a.sex === 'Hrútur'), ewe, kin);
+      const ai = rank(aiAnimals, ewe, kin);
+      const eb = blupOf(ewe), eweF = kin.F(ewe);
       const prev = lastMating(ewe.num);
       // Afurðir ærinnar: sláturlömb, líflömb og dauð lömb – borið saman við meðalfallþunga hjarðar sömu ár
       const es = offspringStats(ewe.num, 'modir');
@@ -1234,7 +1287,8 @@
         <div class="field"><div class="fl">Aðferð</div>
         <div class="segctl methodchips">${Object.entries(METHODS).map(([k, v]) => `<button type="button" data-m="${k}">${v}</button>`).join('')}</div>
         <input type="hidden" name="method" value="natturulegt"></div>
-        <div class="field"><div class="fl ramhdr"><span id="ramSrcName">Hrútar á búinu</span><small>Bestu gegn riðu efst · skyldir neðst</small></div>
+        <div class="field"><div class="fl ramhdr"><span id="ramSrcName">Hrútar á búinu</span><small>${eb && eb.heild != null ? `Ærin: kynbótamat ${fmtB(eb.heild)}` : 'Ærin: ekkert kynbótamat'}${eweF ? ` · skyldleikarækt ${fTxt(eweF)}` : ''}</small></div>
+        <div class="segctl ramsort">${[['best', 'Besta val'], ['blup', 'Kynbótamat'], ['rida', 'Riða'], ['f', 'Minnst skyld']].map(([k, t], i) => `<button type="button" data-sort="${k}" class="${i ? '' : 'on'}">${t}</button>`).join('')}</div>
         <div class="ramlist" data-list="own">${rams.map(ramBtn).join('') || '<p class="hint">Engir hrútar á lífi í gögnunum.</p>'}</div>
         ${ai.length ? `<div class="ramlist" data-list="ai" hidden>
           <div class="chips aifilter">${['Allir', 'Hyrndur', 'Kollóttur', 'Feldhrútur', 'Forystuhrútur'].map((g, i) => `<button type="button" data-f="${g}" class="${i ? '' : 'on'}">${g === 'Allir' ? 'Allir' : g.replace('ur', 'ir').replace('Feldhrútir', 'Feld').replace('Forystuhrútir', 'Forystu')}</button>`).join('')}</div>
@@ -1259,6 +1313,12 @@
       dlg.querySelectorAll('.aifilter [data-f]').forEach(b => b.addEventListener('click', () => {
         dlg.querySelectorAll('.aifilter [data-f]').forEach(x => x.classList.toggle('on', x === b));
         dlg.querySelectorAll('[data-list=ai] .ramopt').forEach(x => { x.hidden = b.dataset.f !== 'Allir' && x.dataset.grp !== b.dataset.f; });
+      }));
+      dlg.querySelectorAll('.ramsort [data-sort]').forEach(b => b.addEventListener('click', () => {
+        dlg.querySelectorAll('.ramsort [data-sort]').forEach(x => x.classList.toggle('on', x === b));
+        const key = 's' + b.dataset.sort.charAt(0).toUpperCase() + b.dataset.sort.slice(1);
+        dlg.querySelectorAll('.ramlist').forEach(listEl => [...listEl.querySelectorAll('.ramopt')]
+          .sort((p, q) => Number(q.dataset[key]) - Number(p.dataset[key])).forEach(x => listEl.appendChild(x)));
       }));
       wireDateChips(dlg);
       const methodIn = dlg.querySelector('[name=method]');
@@ -1287,7 +1347,8 @@
     if (!r.date) { alert('Vantar dagsetningu.'); return; }
     if (!r.ram && !confirm('Enginn hrútur valinn. Skrá fang samt?')) return;
     const k = r.ram && byNum.has(r.ram) ? kinship(ewe, r.ram) : [];
-    if (k.length && !confirm(`Skyldleiki:\n• ${k.join('\n• ')}\n\nSkrá fang samt?`)) return;
+    const lf = r.ram && byNum.has(r.ram) ? makeKin().lambF(ewe, byNum.get(r.ram)) : 0;
+    if ((k.length || lf >= 0.0625) && !confirm(`Skyldleiki:\n• ${[...k, ...(lf >= 0.0625 ? [`Skyldleikarækt lambsins yrði ${fTxt(lf)}`] : [])].join('\n• ')}\n\nSkrá fang samt?`)) return;
     ops.addMating({ id: uid(), ts: Date.now(), ewe: ewe.num, ram: r.ram, date: r.date, method: r.method, note: r.note, by: userEmail });
     show(ewe, { quiet: true });
   }
