@@ -20,7 +20,7 @@
   // ---------- Hjálparföll ----------
   const $ = s => document.querySelector(s);
   const on = (s, ev, fn) => { const el = document.querySelector(s); if (el) el.addEventListener(ev, fn); else console.warn('Vantar ' + s); };
-  const APP_VERSION = '2026-11-28k';
+  const APP_VERSION = '2026-11-28l';
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const p2 = n => String(n).padStart(2, '0');
   const fmtTime = ts => { const d = new Date(ts); return `${p2(d.getHours())}:${p2(d.getMinutes())}`; };
@@ -1098,7 +1098,18 @@
       const rams = rank(live.filter(a => a.sex === 'Hrútur'), ewe);
       const ai = rank(aiAnimals, ewe);
       const prev = lastMating(ewe.num);
+      // Afurðir ærinnar: sláturlömb, líflömb og dauð lömb – borið saman við meðalfallþunga hjarðar sömu ár
+      const es = offspringStats(ewe.num, 'modir');
+      const esYears = [...new Set(es.sl.map(s => s.ar))].sort((x, y) => y - x);
+      const herdKg = esYears.length ? avgOf(slaughter.filter(s => s.tegund === 'lamb' && s.kg != null && esYears.includes(s.ar)), 'kg') : null;
+      const lastSl = esYears.length ? es.sl.filter(s => s.ar === esYears[0] && s.kg != null) : [];
+      const eweProd = es.tot ? `<div class="eweprod">
+          <div class="hrow"><strong>Afurðir hennar</strong>${es.kg != null && herdKg != null ? `<span class="cnt ${es.kg >= herdKg ? 'ok' : 'warn'}">${es.kg >= herdKg ? '+' : ''}${kgTxt(es.kg - herdKg)} kg miðað við hjörð</span>` : ''}</div>
+          <div class="sub">${es.sl.length} sláturlömb${es.kg != null ? ` · ${kgTxt(es.kg)} kg meðalfallþ. · gerð ${gerdTxt(es.gerd)}` : ''} · ${es.kept.length} líflömb · ${es.dead.length} dauð</div>
+          ${lastSl.length ? `<div class="sub">Haustið ${esYears[0]}: ${lastSl.length} ${lastSl.length === 1 ? 'lamb' : 'lömb'}, samtals ${kgTxt(lastSl.reduce((t, s) => t + s.kg, 0))} kg · gerð ${gerdTxt(avgOf(lastSl, 'gerd'))}</div>` : ''}
+        </div>` : '';
       const body = `
+        ${eweProd}
         ${prev ? `<div class="notice">Síðasta fang: ${esc(fmtIsDate(prev.date))} – ${esc(ramLabel(prev.ram))}. Ný skráning merkir að hún hafi gengið aftur.</div>` : ''}
         ${dateChipsHtml(isoToday())}
         <div class="field"><div class="fl">Aðferð</div>
