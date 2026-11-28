@@ -315,3 +315,17 @@ dialog.peddlg .dlgbtns button[value=cancel] { display: none; }
 .kids button { padding: 6px 10px; font-size: 13px; background: var(--surface); color: var(--ink); border: 1px solid var(--line); display: inline-flex; gap: 6px; align-items: center; }
 .kids .gchip { font-size: 11px; }
 .hint.small { font-size: 12px; margin: 0; }
+/* Ending áa */
+.kpis { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 10px; }
+.kpis > div { display: grid; gap: 2px; align-content: start; }
+.kpis b { font-size: 22px; font-weight: 800; font-variant-numeric: tabular-nums; }
+.kpis .lbl { line-height: 1.25; }
+.agebars { display: grid; grid-template-columns: repeat(10, 1fr); gap: 4px; height: 96px; align-items: end; }
+.agebars .ab { display: grid; grid-template-rows: 14px 1fr 16px; height: 100%; text-align: center; }
+.agebars .ab > div { align-self: end; background: var(--accent); border-radius: 3px 3px 0 0; min-height: 2px; opacity: .85; }
+.agebars .abn { font-size: 10px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.agebars .abl { font-size: 11px; color: var(--muted); align-self: end; }
+.ybtn { width: 100%; background: transparent; border: 0; padding: 2px 0; color: var(--ink); text-align: left; box-shadow: none; font: inherit; cursor: pointer; }
+.ybtn:active { background: var(--ok-soft); }
+.mbar { height: 12px; border-radius: 5px; background: var(--none-soft); overflow: hidden; }
+.mbar > div { height: 100%; background: var(--accent); opacity: .8; border-radius: 5px; }

@@ -20,7 +20,7 @@
   // ---------- Hjálparföll ----------
   const $ = s => document.querySelector(s);
   const on = (s, ev, fn) => { const el = document.querySelector(s); if (el) el.addEventListener(ev, fn); else console.warn('Vantar ' + s); };
-  const APP_VERSION = '2026-11-28b';
+  const APP_VERSION = '2026-11-28c';
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const p2 = n => String(n).padStart(2, '0');
   const fmtTime = ts => { const d = new Date(ts); return `${p2(d.getHours())}:${p2(d.getMinutes())}`; };
@@ -498,6 +498,39 @@
       ${seasonRows ? `<table class="ytable"><thead><tr><th>Ár</th><th>Fengnar</th><th>Fóstur</th><th>Fædd lömb</th><th>Lömb/á</th></tr></thead><tbody>${seasonRows}</tbody></table>`
         : '<p class="lbl" style="margin:4px 0">Fyllist út þegar fang, fósturtalning og burður eru skráð – þá sést samanburður við fyrri ár.</p>'}</div>`;
 
+    // Ending áa: aldur (vetur = dánarár − fæðingarár) og orsakir brottfalls, úr afdrifum Fjárvís.
+    const nowY = now.getFullYear();
+    const gone = DATA.animals.filter(a => a.sex === 'Ær' && a.status === 'Dautt' && a.died && Number(a.year) && a.afdrif !== 'Felldur úr kerfi')
+      .map(a => ({ a, y: Number(a.died.slice(0, 4)), age: Number(a.died.slice(0, 4)) - Number(a.year) }));
+    const last5 = gone.filter(g => g.y > nowY - 5), last10 = gone.filter(g => g.y > nowY - 10);
+    const mean = l => l.length ? l.reduce((s, g) => s + g.age, 0) / l.length : 0;
+    const f1 = v => v.toFixed(1).replace('.', ',');
+    const adultEwes = ewes.filter(e => Number(e.year) && nowY - Number(e.year) >= 1);   // án ásettra gimbra ársins
+    const liveEweAge = adultEwes.length ? adultEwes.reduce((s, e) => s + (nowY - Number(e.year)), 0) / adultEwes.length : 0;
+    const old6 = last5.length ? Math.round(last5.filter(g => g.age >= 6).length / last5.length * 100) : 0;
+    const ageBins = Array.from({ length: 10 }, (_, i) => last10.filter(g => (i === 9 ? g.age >= 10 : g.age === i + 1)).length);
+    const maxBin = Math.max(1, ...ageBins);
+    const CAUSES = [['slatr', 'Slátrað', '#7a9a86', /^Slátrað/], ['burd', 'Burður', '#ef9f27', /burð/i], ['afv', 'Afvelta', '#d85a4a', /afvelta/i],
+      ['fjall', 'Fjall', '#85b7eb', /fjall/i], ['sjuk', 'Sjúkdómar', '#9b7bc4', /júgur|doða|fóður|bráðapest|öndunar|riðu/i], ['ann', 'Annað', '#c9c7bd', /./]];
+    const causeOf = f => CAUSES.find(c => c[3].test(f || ''))[0];
+    const cc = {}; for (const g of last5) { const k = causeOf(g.a.afdrif); cc[k] = (cc[k] || 0) + 1; }
+    const yearsBack = [...new Set(gone.map(g => g.y))].sort((a, b) => b - a).slice(0, 6);
+    const ending = gone.length ? `<div class="hcard" id="endingCard"><div class="hrow"><h3>Ending áa</h3><span class="cnt ok">${f1(mean(last5))} vetra</span></div>
+      <div class="kpis">
+        <div><b>${f1(mean(last5))}</b><span class="lbl">meðalaldur við brottfall (5 ár)</span></div>
+        <div><b>${old6}%</b><span class="lbl">náðu 6 vetrum eða meira</span></div>
+        <div><b>${f1(liveEweAge)}</b><span class="lbl">meðalaldur fullorðinna áa á lífi</span></div>
+      </div>
+      <div class="lbl" style="margin:12px 0 4px">Aldur við brottfall, síðustu 10 ár (${last10.length} ær)</div>
+      <div class="agebars">${ageBins.map((n, i) => `<div class="ab"><span class="abn">${n || ''}</span><div style="height:${Math.round(n / maxBin * 100)}%"></div><span class="abl">${i === 9 ? '10+' : i + 1}</span></div>`).join('')}</div>
+      <div class="lbl" style="margin:12px 0 4px">Orsakir brottfalls, síðustu 5 ár (${last5.length} ær)</div>
+      <div class="stack">${CAUSES.map(([k, , c]) => cc[k] ? `<div style="width:${cc[k] / last5.length * 100}%;background:${c}"></div>` : '').join('')}</div>
+      <div class="legend">${CAUSES.map(([k, t, c]) => `<span><i style="background:${c}"></i>${t} ${cc[k] || 0}</span>`).join('')}</div>
+      <div class="lbl" style="margin:12px 0 4px">Eftir árum – ýttu á ár til að sjá ærnar</div>
+      <div class="years">${yearsBack.map(y => { const l = gone.filter(g => g.y === y); const m2 = mean(l);
+        return `<button type="button" class="yrow ybtn" data-endyear="${y}"><span class="yy">${y}</span><div class="mbar"><div style="width:${Math.min(100, m2 / 10 * 100)}%"></div></div><span class="yp"><b>${f1(m2)}</b><span class="lbl"> · ${l.length}</span></span></button>`; }).join('')}</div>
+    </div>` : '';
+
     // Reitir
     const sc = Object.keys(session.scanned).length;
     const tiles = `<div class="tiles">
@@ -541,7 +574,12 @@
         <div class="counts"><div><div class="big">${live.length}</div><div class="sub2">lifandi gripir</div></div>
           <div class="mini"><div><b>${ewes.length}</b><span class="sub2">ær</span></div><div><b>${rams.length}</b><span class="sub2">hrútar</span></div>${lambsYear ? `<div><b>${lambsYear}</b><span class="sub2">fædd ${now.getFullYear()}</span></div>` : ''}${others ? `<div><b>${others}</b><span class="sub2">annað</span></div>` : ''}</div></div>
       </div>
-      <div class="hgrid">${season}${riða}${tiles}${todo}${compare}${feedHtml}</div>`;
+      <div class="hgrid">${season}${riða}${tiles}${todo}${compare}${ending}${feedHtml}</div>`;
+    el.querySelectorAll('[data-endyear]').forEach(b => b.addEventListener('click', () => {
+      const y = Number(b.dataset.endyear);
+      const l = gone.filter(g => g.y === y).sort((p, q) => q.a.died.localeCompare(p.a.died));
+      listDialog(`Ær sem féllu frá ${y} (${l.length})`, l.map(g => g.a), a => `${esc(a.afdrif)} ${esc(fmtIsDate(a.died))} · ${Number(a.died.slice(0, 4)) - Number(a.year)} vetra`);
+    }));
 
     on('#farmName', 'click', () => { const v = prompt('Nafn bús eða hjarðar (aðeins í þessu tæki):', farm); if (v && v.trim()) { store.set('farmName', v.trim()); renderHome(); } });
     el.querySelectorAll('[data-go]').forEach(b => b.addEventListener('click', () => {
@@ -599,7 +637,7 @@
     card.innerHTML = `
       ${fetusBar}
       ${al.length ? `<div class="alertbar">${al.map(t => `<div>⚠ ${esc(t)}</div>`).join('')}</div>` : ''}
-      ${dead ? `<div class="notice bad"><strong>${esc(a.afdrif || a.status)}</strong>${a.died ? ` ${esc(fmtIsDate(a.died))}${a.year ? ` (${Number(a.died.slice(0, 4)) - Number(a.year)} ára)` : ''}` : ''}${a.note ? ' – ' + esc(a.note) : ''}</div>` : ''}
+      ${dead ? `<div class="notice bad"><strong>${esc(a.afdrif || a.status)}</strong>${a.died ? ` ${esc(fmtIsDate(a.died))}${a.year ? ` (${Number(a.died.slice(0, 4)) - Number(a.year)} vetra)` : ''}` : ''}${a.note ? ' – ' + esc(a.note) : ''}</div>` : ''}
       ${a.status === 'Sæðingarhrútur' ? `<div class="notice">Sæðingarhrútur úr hrútaskrá · ${esc(a.horns || '')} · ${esc(a.note || '')}</div>` : ''}
       ${a.status === OTHER_FARM ? `<div class="notice">Forfaðir af öðru búi${a.farm ? ': ' + esc(a.farm) : ''} (úr ættartré Fjárvís)</div>` : ''}
       ${a.isLamb ? `<div class="notice">Lamb skráð í appinu – fætt ${esc(fmtIsDate(a.birth))}${a.lambNote ? ' · ' + esc(a.lambNote) : ''}</div>` : ''}
