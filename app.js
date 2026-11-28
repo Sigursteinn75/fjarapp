@@ -20,7 +20,7 @@
   // ---------- Hjálparföll ----------
   const $ = s => document.querySelector(s);
   const on = (s, ev, fn) => { const el = document.querySelector(s); if (el) el.addEventListener(ev, fn); else console.warn('Vantar ' + s); };
-  const APP_VERSION = '2026-11-28af';
+  const APP_VERSION = '2026-11-28ag';
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const p2 = n => String(n).padStart(2, '0');
   const fmtTime = ts => { const d = new Date(ts); return `${p2(d.getHours())}:${p2(d.getMinutes())}`; };
@@ -396,8 +396,8 @@
       matings = matings.filter(m => m.id !== id); saveLocal();
       if (mode === 'cloud') enqueue({ k: 'fang.del', p: { client_id: id } });
     },
-    addEvent(a, type, value) {
-      const e = { id: uid(), ts: Date.now(), num: a.num, eid: a.eid || '', type, value, by: userEmail };
+    addEvent(a, type, value, ts = Date.now()) {
+      const e = { id: uid(), ts, num: a.num, eid: a.eid || '', type, value, by: userEmail };
       events.push(e); saveLocal();
       if (mode === 'cloud') enqueue({ k: 'event.add', p: { client_id: e.id, num: e.num, eid: e.eid || null, tegund: type, gildi: String(value), skrad_tima: new Date(e.ts).toISOString() } });
     },
@@ -1278,9 +1278,10 @@
           <button type="button" data-act="fetus" class="fetusbtn wide">Fósturtalning${lf ? ` (${lfN === 0 ? 'geld' : lfN})` : ''}</button>` : ''}
         <button type="button" data-act="weight">Þyngd</button>
         <button type="button" data-act="med">Lyfjagjöf</button>
-        <button type="button" data-act="note"${a.status === 'Lifandi' ? '' : ' class="wide"'}>Athugasemd</button>
+        <button type="button" data-act="note">Athugasemd</button>
+        <button type="button" data-act="fjev">Atburður</button>
         ${a.status === 'Lifandi' ? `<button type="button" data-act="cull" class="cullbtn">${lcull ? 'Breyta förgun' : 'Förgun'}</button>` : ''}
-        <button type="button" data-act="tree" class="secondary wide">Ættartré</button>
+        <button type="button" data-act="tree" class="secondary${a.status === 'Lifandi' ? '' : ' wide'}">Ættartré</button>
         <button type="button" data-act="alert" class="secondary wide">${al.length ? 'Breyta viðvörunum' : 'Bæta við viðvörun'}</button>
       </div>
       ${mine.length ? `<div class="recent"><h4>Síðustu atburðir</h4><ul class="list">${mine.map(e => `<li><span>${esc(typeLabel(e.type))}: <strong>${esc(e.value)}</strong></span><span class="sub">${fmtDT(e.ts)}${e.by && e.by !== userEmail ? ' · ' + esc(e.by.split('@')[0]) : ''}</span></li>`).join('')}</ul></div>` : ''}`;
@@ -1346,7 +1347,43 @@
   });
 
   // ---------- Atburðir og viðvaranir ----------
-  const TYPES = { weight: 'Þyngd (kg)', score: 'Holdastig', med: 'Lyfjagjöf', note: 'Athugasemd', fetus: 'Fósturtalning', cull: 'Ástæða förgunar' };
+  const TYPES = { weight: 'Þyngd (kg)', score: 'Holdastig', med: 'Lyfjagjöf', note: 'Athugasemd', fetus: 'Fósturtalning', cull: 'Ástæða förgunar', fjev: 'Atburður' };
+  // Atburðir – sömu listar og númer og í „Skrá atburð“ í Fjárvís (eftir kyni gripsins)
+  const FJ_EVENTS = {
+    L: ['2 Vanskapað / óskilgreint', '3 Slasaðist / troðið undir', '4 Ómarktækur til einkunna', '5 Síðheimtungur', '6 Fékk slefsýki', '7 Fékk blóðsótt', '8 Fékk stíuskjögur',
+      '9 Beitt á grænfóður', '10 Skoða lamb til lífs í haust', '11 Lambið fæddist lífslítið', '12 Lambið er heimalningur', '14 Erfitt að koma á spena', '15 Joðskortur',
+      '16 Naflaslit / kviðslit', '17 Fótagallar', '19 Annað', '29 Áverkar eftir dýrbít'],
+    H: ['3 Kviðrif', '4 Fóðureitrun', '5 Sólarofnæmi', '8 Tannlos', '9 Slasaðist', '10 Farga næsta haust', '11 Vanþrif', '12 Slæmir fætur', '13 Afvelta', '19 Annað', '29 Áverkar eftir dýrbít'],
+    'Æ': ['1 Júgúrbólga', '2 Fékk doða', '3 Kviðrif', '4 Fóðureitrun', '5 Sólarofnæmi', '6 Leg gekk út', '7 Skeiðarsig', '8 Tannlos', '9 Slasaðist', '10 Farga næsta haust',
+      '11 Vanþrif', '12 Slæmir fætur', '13 Afvelta', '14 Ill við lambið', '15 Ærin sædd', '16 Skemmt júgur', '17 Gefnir frjósemishormónar', '18 Óvenjuleg beiðslishegðun',
+      '19 Annað', '20 Burðarerfiðleikar', '21 Mjólkar lítið', '22 Mjólkar vel', '23 Keisaraskurður', '24 Júgurgallar - illa staðsettur', '25 Júgurgallar - dvergspenar',
+      '26 Júgurgallar - stórspena', '27 Júgurgallar - misjúgra', '28 Júgurgallar - stórt júgur', '29 Áverkar eftir dýrbít', '31 Legsnúningur', '32 Bóglos',
+      '33 Slæmar klaufir', '34 Helti/slys', '35 Öndunarfæravandamál'] };
+  const FJ_KIND = { L: 'Lömb', H: 'Hrútar', 'Æ': 'Ær' };
+  async function registerFjEvent(a) {
+    let kind = a.isLamb ? 'L' : a.sex === 'Hrútur' ? 'H' : 'Æ';
+    const opts = k => '<option value="">– veldu atburð –</option>' + FJ_EVENTS[k].map(t => `<option value="${esc(t)}">${esc(t)}</option>`).join('');
+    const p = dialog(`Atburður – ${label(a)}`, `
+      <div class="field"><div class="fl">Kyn (eins og í Fjárvís)</div>
+        <div class="segctl fjkind">${Object.entries(FJ_KIND).map(([k, t]) => `<button type="button" data-k="${k}" class="${k === kind ? 'on' : ''}">${t}</button>`).join('')}</div></div>
+      <label class="fl">Atburður<select name="v" required>${opts(kind)}</select></label>
+      ${dateChipsHtml(isoToday())}
+      <label class="fl">Athugasemd<input name="note" placeholder="Valfrjálst"></label>
+      <p class="lbl">Sami listi og „Skrá atburð“ í Fjárvís. Mundu að skrá atburðinn líka í Fjárvís.</p>`);
+    const body = $('#dlgBody');
+    wireDateChips(body);
+    body.querySelectorAll('.fjkind [data-k]').forEach(b => b.addEventListener('click', () => {
+      kind = b.dataset.k; body.querySelectorAll('.fjkind [data-k]').forEach(x => x.classList.toggle('on', x === b));
+      body.querySelector('[name=v]').innerHTML = opts(kind);
+    }));
+    const v = await p;
+    if (v == null || v === '') return;
+    const note = (body.querySelector('[name=note]').value || '').trim();
+    const date = body.querySelector('[name=date]').value;
+    const ts = date === isoToday() ? Date.now() : new Date(date + 'T12:00:00').getTime();
+    ops.addEvent(a, 'fjev', note ? `${v} – ${note}` : v, ts);
+    show(a, { quiet: true });
+  }
   const FETUS_TEXT = n => ({ 0: 'Geld (engin fóstur)', 1: '1 fóstur', 2: '2 fóstur', 3: '3 fóstur', 4: '4 fóstur' }[n] || `${n} fóstur`);
   const lastFetus = num => events.filter(e => e.num === num && e.type === 'fetus').sort((a, b) => b.ts - a.ts)[0];
   let fetusMode = !!store.get('fetusMode', false); // talningarhamur í þessu tæki
@@ -1486,6 +1523,7 @@
     if (act === 'traits') return editTraits(a);
     if (act === 'birth') return lambDlg.open(a);
     if (act === 'fang') return registerMating(a);
+    if (act === 'fjev') return registerFjEvent(a);
     if (act === 'fetus') {
       const lf = lastFetus(a.num);
       const v = await dialog(`Fósturtalning – ${label(a)}`, `<div class="chips fetuschips">${[0, 1, 2, 3, 4].map(n => `<button type="button" data-v="${n}" class="${lf && lf.value === String(n) ? 'on' : ''}">${n === 0 ? 'Geld' : n}</button>`).join('')}</div><input name="v" type="hidden" value="${lf ? esc(lf.value) : ''}">`, true);
@@ -1549,12 +1587,18 @@
         }));
       }
       if (mode === 'toggle') body.querySelectorAll('[data-t]').forEach(b => b.addEventListener('click', () => b.classList.toggle('on')));
-      dlg.onclose = () => {
-        if (dlg.returnValue !== 'ok') return resolve(null);
+      // Niðurstaðan er lesin um leið og ýtt er á Vista/Hætta við (submit) – ekki bara þegar vafrinn sendir „close“,
+      // sem sumir vafrar senda seint eða alls ekki ef síðan er í bakgrunni. onclose grípur Esc og lokun úr kóða.
+      let done = false;
+      const finish = rv => {
+        if (done) return; done = true;
+        if (rv !== 'ok') return resolve(null);
         if (mode === 'toggle') return resolve({ on: [...body.querySelectorAll('[data-t].on')].map(b => b.dataset.t), custom: body.querySelector('[name=custom]').value });
         if (mode === 'login') return resolve({ email: body.querySelector('[name=email]').value.trim(), pw: body.querySelector('[name=pw]').value });
         resolve(body.querySelector('[name=v]').value.trim());
       };
+      $('#dlgForm').onsubmit = e => finish(e.submitter ? e.submitter.value : dlg.returnValue);
+      dlg.onclose = () => finish(dlg.returnValue);
       dlg.returnValue = '';
       dlg.showModal();
       const f = body.querySelector('input:not([type=hidden]), textarea'); if (f) f.focus();
