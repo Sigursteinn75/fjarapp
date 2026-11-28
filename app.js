@@ -20,7 +20,7 @@
   // ---------- Hjálparföll ----------
   const $ = s => document.querySelector(s);
   const on = (s, ev, fn) => { const el = document.querySelector(s); if (el) el.addEventListener(ev, fn); else console.warn('Vantar ' + s); };
-  const APP_VERSION = '2026-11-28p';
+  const APP_VERSION = '2026-11-28q';
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const p2 = n => String(n).padStart(2, '0');
   const fmtTime = ts => { const d = new Date(ts); return `${p2(d.getHours())}:${p2(d.getMinutes())}`; };
@@ -375,11 +375,14 @@
   }
 
   // ---------- Gripalisti (eins og Gripaleit í Fjárvís) ----------
-  const herdView = { q: '', status: 'live', sex: '', year: '', geno: '', sort: 'num', dir: 1 };
+  const herdView = { q: '', status: 'live', sex: '', year: '', geno: '', lambs: '', kg: '', sort: 'num', dir: 1 };
+  const HERD_RESET = { q: '', status: 'live', sex: '', year: '', geno: '', lambs: '', kg: '' };
+  // "a-b", "a-" eða "-b" → bil (b ekki með fyrir kg, með fyrir fjölda)
+  const inRange = (v, spec, inclusiveTop) => { const [lo, hi] = spec.split('-'); return (lo === '' || v >= Number(lo)) && (hi === '' || hi === undefined || (inclusiveTop ? v <= Number(hi) : v < Number(hi))); };
   const GENO_ORDER = { rr: 0, r: 1, t: 2, other: 3, wild: 4, none: 5 };
   const genoKey = g => /V/.test(g || '') ? 'v' : genoClass(g);
   function openHerd(preset = {}) {
-    Object.assign(herdView, { q: '', status: 'live', sex: '', year: '', geno: '' }, preset);
+    Object.assign(herdView, HERD_RESET, preset);
     showTab('herd');
   }
   function renderHerd() {
@@ -390,13 +393,7 @@
     ys.innerHTML = '<option value="">Öll ár</option>' + years.map(y => `<option value="${esc(y)}">${esc(y)}</option>`).join('');
     ys.value = keepY;
     $('#herdQ').value = herdView.q; $('#herdStatus').value = herdView.status; $('#herdSex').value = herdView.sex; $('#herdGeno').value = herdView.geno;
-    const q = herdView.q.trim().toLowerCase();
-    let rows = base.filter(a =>
-      (herdView.status === 'all' || (herdView.status === 'live' ? a.status === 'Lifandi' : a.status !== 'Lifandi')) &&
-      (!herdView.sex || (herdView.sex === 'other' ? a.sex !== 'Ær' && a.sex !== 'Hrútur' : a.sex === herdView.sex)) &&
-      (!herdView.year || a.year === herdView.year) &&
-      (!herdView.geno || genoKey(a.geno) === herdView.geno) &&
-      (!q || `${a.num} ${a.name} ${a.sire} ${a.dam}`.toLowerCase().includes(q)));
+    $('#herdLambs').value = herdView.lambs; $('#herdKg').value = herdView.kg;
     // Fjöldi lamba undan hverjum grip (móðir eða faðir): líflömb + sláturlömb + dauð lömb
     const LC = new Map(); const lc = n => { if (!LC.has(n)) LC.set(n, { tot: 0, dead: 0, kgS: 0, kgN: 0, gS: 0, gN: 0 }); return LC.get(n); };
     const addL = (ref, dead, s) => { const n = numOf(ref); if (!n) return; const o = lc(n); o.tot++; if (dead) o.dead++;
@@ -406,6 +403,15 @@
     for (const x of base) { addL(x.dam); addL(x.sire); }
     const lambsOf = a => LC.get(a.num) || { tot: 0, dead: 0, kgN: 0, gN: 0 };
     const kgOf = a => { const o = lambsOf(a); return o.kgN ? o.kgS / o.kgN : null; };
+    const q = herdView.q.trim().toLowerCase();
+    let rows = base.filter(a =>
+      (herdView.status === 'all' || (herdView.status === 'live' ? a.status === 'Lifandi' : a.status !== 'Lifandi')) &&
+      (!herdView.sex || (herdView.sex === 'other' ? a.sex !== 'Ær' && a.sex !== 'Hrútur' : a.sex === herdView.sex)) &&
+      (!herdView.year || a.year === herdView.year) &&
+      (!herdView.geno || genoKey(a.geno) === herdView.geno) &&
+      (!q || `${a.num} ${a.name} ${a.sire} ${a.dam}`.toLowerCase().includes(q)) &&
+      (!herdView.lambs || (herdView.lambs === 'dead' ? lambsOf(a).dead > 0 : herdView.lambs === 'nodead' ? lambsOf(a).tot > 0 && !lambsOf(a).dead : inRange(lambsOf(a).tot, herdView.lambs, true))) &&
+      (!herdView.kg || (kgOf(a) != null && inRange(kgOf(a), herdView.kg, false))));
     const k = herdView.sort, d = herdView.dir;
     const val = a => k === 'geno' ? (genoKey(a.geno) === 'v' ? 6 : GENO_ORDER[genoClass(a.geno)] ?? 9) : k === 'year' ? Number(a.year) || 0 : k === 'lambs' ? lambsOf(a).tot : k === 'kg' ? (kgOf(a) ?? -1) : String(a[k] || '');
     rows.sort((x, y) => { const p = val(x), r = val(y); return (p < r ? -1 : p > r ? 1 : 0) * d || x.num.localeCompare(y.num); });
@@ -427,8 +433,8 @@
     renderHerd();
   }));
   on('#herdQ', 'input', debounce(e => { herdView.q = e.target.value; renderHerd(); }, 200));
-  [['#herdStatus', 'status'], ['#herdSex', 'sex'], ['#herdYear', 'year'], ['#herdGeno', 'geno']].forEach(([s, k]) => on(s, 'change', e => { herdView[k] = e.target.value; renderHerd(); }));
-  on('#herdReset', 'click', () => { Object.assign(herdView, { q: '', status: 'live', sex: '', year: '', geno: '' }); renderHerd(); });
+  [['#herdStatus', 'status'], ['#herdSex', 'sex'], ['#herdYear', 'year'], ['#herdGeno', 'geno'], ['#herdLambs', 'lambs'], ['#herdKg', 'kg']].forEach(([s, k]) => on(s, 'change', e => { herdView[k] = e.target.value; renderHerd(); }));
+  on('#herdReset', 'click', () => { Object.assign(herdView, HERD_RESET); renderHerd(); });
 
   // ---------- Upphafssíða ----------
   const MONTHS = ['janúar', 'febrúar', 'mars', 'apríl', 'maí', 'júní', 'júlí', 'ágúst', 'september', 'október', 'nóvember', 'desember'];
