@@ -20,7 +20,7 @@
   // ---------- Hjálparföll ----------
   const $ = s => document.querySelector(s);
   const on = (s, ev, fn) => { const el = document.querySelector(s); if (el) el.addEventListener(ev, fn); else console.warn('Vantar ' + s); };
-  const APP_VERSION = '2026-11-28ak';
+  const APP_VERSION = '2026-11-28al';
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const p2 = n => String(n).padStart(2, '0');
   const fmtTime = ts => { const d = new Date(ts); return `${p2(d.getHours())}:${p2(d.getMinutes())}`; };
@@ -425,6 +425,13 @@
       a.color = color; a.horns = horns; a.edited = [...new Set([...(a.edited || []), ...ch])];
       saveLocal();
       if (mode === 'cloud') enqueue({ k: 'gripir.patch', p: { num: a.num, litur: color || null, horn: horns || null, handbreytt: a.edited } });
+    },
+    // Breyting komin í Fjárvís: reiturinn er ekki lengur varinn (næsta uppfærsla úr Fjárvís má skrifa yfir hann)
+    confirmFj(a, fields) {
+      const keep = (a.edited || []).filter(f => !fields.includes(f));
+      if (keep.length === (a.edited || []).length) return;
+      a.edited = keep; saveLocal();
+      if (mode === 'cloud') enqueue({ k: 'gripir.patch', p: { num: a.num, handbreytt: a.edited } });
     },
     setName(a, name) {
       if (name === (a.name || '')) return;
@@ -1353,7 +1360,8 @@
     const fjPend = fjPending(a);
     const fjInfo = a.fid && fjPend.length ? `<div class="notice fjpend"><div>Breytt í appinu – skráðu líka í Fjárvís:</div>
         <div class="fjvals">${fjPend.map(([k, v]) => `<span><small>${esc(k)}</small> <b>${esc(v)}</b></span>`).join('')}</div>
-        <button type="button" data-act="fjopen" class="fjbtn">${fjPend.length === 1 ? `Afrita ${esc(fjPend[0][0].toLowerCase())} og opna í Fjárvís` : 'Opna í Fjárvís'} ↗</button></div>` : '';
+        <div class="fjrow"><button type="button" data-act="fjopen" class="fjbtn">${fjPend.length === 1 ? `Afrita ${esc(fjPend[0][0].toLowerCase())} og opna í Fjárvís` : 'Opna í Fjárvís'} ↗</button>
+        <button type="button" data-act="fjdone" class="fjbtn secondary">✓ Skráð í Fjárvís</button></div></div>` : '';
     const lcull = a.status === 'Lifandi' ? lastCull(a.num) : null;
     const cullInfo = lcull ? `<div class="notice warn"><strong>Merkt til förgunar:</strong> ${esc(cullReason(lcull.value))}${cullNote(lcull.value) ? ' – ' + esc(cullNote(lcull.value)) : ''} <span class="sub">(${esc(fmtDate(lcull.ts))})</span></div>` : '';
     const lmDays = lm ? daysSince(lm.date) : 0;
@@ -1697,6 +1705,13 @@
   async function action(act, aopt = {}) {
     const a = current; if (!a) return;
     if (act === 'fjopen') return openInFjarvis(a);
+    if (act === 'fjdone') {
+      const p = fjPending(a); if (!p.length) return;
+      const F = { Nafn: 'nafn', Litur: 'litur', Horn: 'horn' };
+      ops.confirmFj(a, p.map(([k]) => F[k]));
+      toast(`Staðfest: ${p.map(([k, v]) => `${k.toLowerCase()} ${v}`).join(', ')} er skráð í Fjárvís`);
+      return show(a, { quiet: true });
+    }
     if (act === 'name') return editName(a);
     if (act === 'alert') return editAlerts(a);
     if (act === 'tree') return openPedigree(a);
