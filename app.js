@@ -20,7 +20,7 @@
   // ---------- Hjálparföll ----------
   const $ = s => document.querySelector(s);
   const on = (s, ev, fn) => { const el = document.querySelector(s); if (el) el.addEventListener(ev, fn); else console.warn('Vantar ' + s); };
-  const APP_VERSION = '2026-11-28ao';
+  const APP_VERSION = '2026-11-28ap';
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const p2 = n => String(n).padStart(2, '0');
   const fmtTime = ts => { const d = new Date(ts); return `${p2(d.getHours())}:${p2(d.getMinutes())}`; };
@@ -48,7 +48,7 @@
     const Y = {}; const g = y => (Y[y] = Y[y] || { dead: 0, tot: 0 });
     for (const d of lambDeaths) if (d.ar) { g(d.ar).dead++; g(d.ar).tot++; }
     for (const s of slaughter) if (s.tegund === 'lamb') g(s.ar).tot++;
-    for (const a of DATA.animals) if (/^\d\d-\d\d\d$/.test(a.num) && (a.status === 'Lifandi' || a.status === 'Dautt') && (!a.farm || a.farm.split('/')[0] === 'Göngustaðir') && Number(a.year)) g(Number(a.year)).tot++;
+    for (const a of DATA.animals) if (/^\d\d-\d\d\d$/.test(a.num) && (a.status === 'Lifandi' || a.status === 'Dautt') && (!a.farm || a.farm.split('/')[0] === HOME_FARM) && Number(a.year)) g(Number(a.year)).tot++;
     return Y;
   }
   // Afkvæmatölur hrúts (eða ær): líflömb, sláturlömb og dauð lömb undan grip
@@ -108,7 +108,16 @@
   // Kynbótamat (BLUP) úr Fjárvís (tafla kynbotamat). Valnúmer endurtaka sig milli búa, svo parað er fyrst eftir
   // Fjárvís-auðkenni (gripir.fjarvis_id = GRIPUR_NUMER), síðan eftir valnúmeri innan búsins, síðast í hrútalistanum.
   const BL = { byId: new Map(), farm: new Map(), rams: new Map(), updated: '' };
-  const HOME_FARM_ID = '1519181';
+  // Heimabúið er lesið úr gögnunum en ekki skrifað í kóðann (kóðinn er opinber): nafnið er búið sem flestir lifandi gripir eru á
+  // (seinni hluti „fæðingarbú/núverandi bú“), búsnúmerið kemur úr kynbótamatsfærslum búsins. Síðustu gildi geymd í tækinu.
+  let HOME_FARM = store.get('homeFarm', ''), HOME_FARM_ID = store.get('homeFarmId', '');
+  function deriveHome() {
+    const top = l => { const m = new Map(); let best = '', n = 0; for (const x of l) { if (!x) continue; const c = (m.get(x) || 0) + 1; m.set(x, c); if (c > n) { n = c; best = x; } } return best; };
+    const name = top(live.map(a => (a.farm || '').split('/').pop().trim()));
+    const id = (/^\d+/.exec(top([...BL.farm.values()].map(r => r.stadsetning || ''))) || [''])[0];
+    if (name && name !== HOME_FARM) { HOME_FARM = name; store.set('homeFarm', name); }
+    if (id && id !== HOME_FARM_ID) { HOME_FARM_ID = id; store.set('homeFarmId', id); }
+  }
   const ramBlup = (num, a) => { const l = BL.rams.get(num); if (!l) return null; if (l.length === 1) return l[0];
     return (a && a.farm && l.find(r => (r.stadsetning || '').includes(a.farm))) || l.find(r => /Sæðinga/.test(r.hrutur_tegund || '')) || l[0]; };
   function blupOf(a) {
@@ -116,11 +125,12 @@
     const f = a.fid && BL.byId.get(Number(a.fid)); if (f) return f;
     if (a.status === OTHER_FARM || a.status === 'Sæðingarhrútur') return ramBlup(a.num, a);
     if (BL.farm.has(a.num)) return BL.farm.get(a.num);
-    const r = ramBlup(a.num, a); return r && (r.stadsetning || '').includes(HOME_FARM_ID) ? r : null;
+    const r = ramBlup(a.num, a); return r && HOME_FARM_ID && (r.stadsetning || '').includes(HOME_FARM_ID) ? r : null;
   }
   // Riðuflokkar landsáætlunar: V = R171, MV = T137/C151/H154, VRQ = V136 (áhætta), x = annað. Arfgerðargreining (tafla arfgerdir) gengur fyrir flöggum gripalistans.
   const ARF = { byId: new Map(), byNum: new Map() };
   // Riðuáætlun og tilbúnar viðvaranir – sjálfgefin gildi; lesin úr SQL-töflunni vallistar ef hún er til (applyVallistar)
+  let RIDU_HOLF = '';   // heiti varnarhólfsins – úr vallistum (flokkur ridu_holf), ekki skrifað í kóðann
   let RIDU_AER = { 2026: 25, 2027: 37, 2028: 50, 2029: 63, 2030: 77, 2031: 90 };
   let RIDU_HRUT = [{ y: 2026, pct: 25, rest: ['V', 'MV', 'MVMV'], restTxt: 'V/x eða MV/x' }, { y: 2027, pct: 50, rest: ['V', 'MV', 'MVMV'], restTxt: 'V/x eða MV/x' },
     { y: 2028, pct: 75, rest: ['MVMV'], restTxt: 'MV/MV' }];
@@ -174,6 +184,7 @@
     });
     for (const a of aiAnimals) byNum.set(a.num, a);
     live = DATA.animals.filter(a => a.status === 'Lifandi');
+    deriveHome();
   }
   const newSessionObj = () => { const now = new Date(); return { id: uid(), name: `Talning ${fmtDate(now)} kl. ${fmtTime(now)}`, started: now.getTime(), scanned: {} }; };
 
@@ -499,6 +510,7 @@
         else { if (!BL.rams.has(r.num)) BL.rams.set(r.num, []); BL.rams.get(r.num).push(r); }
         if (r.uppfaert > BL.updated) BL.updated = r.uppfaert;
       }
+      deriveHome();
     }
     if (raw.domar) domar = raw.domar.map(r => { for (const k of ['lifthungi', 'omvodvi', 'omfita', 'logun', 'laeri', 'heildarstig']) if (r[k] != null) r[k] = Number(r[k]); return r; });
     if (raw.burdir_fjarvis) burdirFj = raw.burdir_fjarvis;
@@ -1115,8 +1127,8 @@
       if (!n.ref) return `<div class="pcard empty"><span class="psex ${n.sex === 'H' ? 'm' : 'f'}"></span><span class="pnum">óþekkt</span></div>`;
       const x = n.a, name = x ? x.name : n.ref.split(' ').slice(1).join(' ');
       const geno = x && x.geno ? `<span class="gchip ${genoInfo(x.geno).cls}">${esc(x.geno)}</span>` : '';
-      // Sæðingarhrútar: "sæð.stöð"; annars fæðingarbú (fyrri hluti "fæðingarbú/núverandi bú"), ekki sýnt ef Göngustaðir
-      const farmShort = !x || !x.farm ? '' : /Sæðingastöð$/.test(x.farm) ? 'sæð.stöð' : (b => b === 'Göngustaðir' ? '' : b)(x.farm.split('/')[0]);
+      // Sæðingarhrútar: "sæð.stöð"; annars fæðingarbú (fyrri hluti "fæðingarbú/núverandi bú"), ekki sýnt ef það er heimabúið
+      const farmShort = !x || !x.farm ? '' : /Sæðingastöð$/.test(x.farm) ? 'sæð.stöð' : (b => b === HOME_FARM ? '' : b)(x.farm.split('/')[0]);
       const sub = x ? (x.status === 'Sæðingarhrútur' ? 'sæðingarhr.' : farmShort || (x.year ? `f. ${x.year}` : '')) : '';
       return `<${x ? `button type="button" data-num="${esc(x.num)}"` : 'div'} class="pcard${x ? ' known' : ''}">
         <span class="psex ${n.sex === 'H' ? 'm' : 'f'}"></span>
@@ -1218,7 +1230,8 @@
       <div class="stack">${GENO_GROUPS.map(([k, , c]) => gc[k] ? `<div style="width:${gc[k] / live.length * 100}%;background:${c}"></div>` : '').join('')}</div>
       <div class="legend">${GENO_GROUPS.map(([k, t, c]) => `<span><i style="background:${c}"></i>${t} ${gc[k] || 0}</span>`).join('')}</div></div>`;
 
-    // Riðuáætlun (landsáætlun, Tröllaskagahólf): markmið hrúta og áa eftir haustum, borið saman við stöðu búsins.
+    // Riðuáætlun (landsáætlun fyrir varnarhólf búsins): markmið hrúta og áa eftir haustum, borið saman við stöðu búsins.
+    // Markmiðin og heiti hólfsins koma úr töflunni vallistar (flokkar ridu_aer, ridu_hrutar, ridu_holf).
     const autumn = m >= 6 ? now.getFullYear() : now.getFullYear() - 1;   // fengitími í jan. tilheyrir enn síðasta hausti
     const RAM_T = ramTarget, EWE_T = RIDU_AER;   // úr vallistum (SQL) eða sjálfgefnu gildunum
     const rc = new Map(live.map(a => [a.num, riduCat(a)]));
@@ -1245,7 +1258,7 @@
       return `<div class="hcard" data-go="aset"><div class="hrow"><h3>Ásetning</h3><span class="lbl">haust ${asetYear} ›</span></div>
         <div class="lbl" style="margin-top:6px">${g} gimbrar og ${h} hrútlömb dæmd. Röðun eftir dómum, kynbótamati foreldra, afurðum móður og riðuflokki – og förgunartillögur, x-ær fyrst.</div>
         ${picked ? '' : '<div class="sub" style="margin-top:4px">Ekkert valið enn – opnaðu til að sjá tillögu.</div>'}</div>`; })() : '';    const riduPlan = (rNow || ewes.length) ? `<div class="hcard ridplan">
-      <div class="hrow"><h3>Riðuáætlun</h3><span class="lbl">Tröllaskagahólf · haust ${autumn}</span></div>
+      <div class="hrow"><h3>Riðuáætlun</h3><span class="lbl">${RIDU_HOLF ? esc(RIDU_HOLF) + ' · ' : ''}haust ${autumn}</span></div>
       ${rNow ? `<div class="rpsec">
         <div class="hrow"><strong>Hrútar</strong><span class="cnt ${rNow.ok ? 'ok' : 'bad'}">${rNow.ok ? 'Uppfyllt' : 'Ekki uppfyllt'}</span></div>
         <div class="hrow"><span><span class="num2">${rNow.top.length}</span><span class="lbl"> / ${rams.length} V/V eða V/MV</span></span><span class="lbl">${pct1r(rNow.pct)} · markmið &gt;${rNow.t.pct}%</span></div>
@@ -1377,7 +1390,7 @@
     </div>` : '';
 
     // Lambadauði eftir árum: dauð lömb / (líflömb fædd á búinu + sláturlömb + dauð lömb)
-    const ownBorn = a => /^\d\d-\d\d\d$/.test(a.num) && (a.status === 'Lifandi' || a.status === 'Dautt') && (!a.farm || a.farm.split('/')[0] === 'Göngustaðir');
+    const ownBorn = a => /^\d\d-\d\d\d$/.test(a.num) && (a.status === 'Lifandi' || a.status === 'Dautt') && (!a.farm || a.farm.split('/')[0] === HOME_FARM);
     const LD = {}; const LDy = y => (LD[y] = LD[y] || { dead: [], sl: 0, kept: 0 });
     for (const d of lambDeaths) if (d.ar) LDy(d.ar).dead.push(d);
     for (const s of slaughter) if (s.tegund === 'lamb') LDy(s.ar).sl++;
@@ -1443,6 +1456,8 @@
     const toCull = live.filter(a => lastCull(a.num));
     const missingLambs = ewes.filter(e => { const f = lastFetus(e.num); if (!f) return false;
       const born = births.filter(b => (b.damNum === e.num) && new Date(b.date + 'T23:59') >= new Date(f.ts)); return born.length && born.reduce((s, b) => s + b.lambs.length, 0) < Number(f.value); });
+    const lastBk = store.get('lastBackup', 0), bkDays = lastBk ? Math.floor((Date.now() - lastBk) / 864e5) : null;
+    const bkDue = mode === 'cloud' && events.length + births.length + matings.length > 0 && (bkDays == null || bkDays >= 30);
     const todos = [
       [mode === 'cloud' ? failedOps() : [], 'Skráningar sem komust ekki í grunninn', 'bad', 'syncfail'],
       [watch, 'Fylgjast með gangi aftur', 'warn', 'watch'],
@@ -1450,9 +1465,11 @@
       [kin, 'Skyldleikapörun skráð', 'bad', 'kin'],
       [toCull, 'Merktar til förgunar', 'warn', 'cull'],
       [noTag, 'Án örmerkis', 'none', 'notag'],
+      // Áminning um afrit: ef skráningar eru til og ekkert afrit hefur verið tekið í þessu tæki síðustu 30 daga
+      [bkDue ? [1] : [], 'Taka afrit af skráningunum', 'none', 'backup', bkDays == null ? 'aldrei tekið' : `fyrir ${bkDays} dögum`],
     ].filter(([l]) => l.length);
     const todo = `<div class="hcard"><h3 style="margin-bottom:6px">Næst á dagskrá</h3><div class="todo">${todos.length
-      ? todos.map(([l, t, c, k]) => `<button type="button" data-todo="${k}"><span>${t}</span><span class="cnt ${c}">${l.length}</span></button>`).join('')
+      ? todos.map(([l, t, c, k, txt]) => `<button type="button" data-todo="${k}"><span>${t}</span><span class="cnt ${c}">${txt || l.length}</span></button>`).join('')
       : '<p class="lbl" style="margin:4px 0">Ekkert sem kallar á aðgerð núna.</p>'}</div></div>`;
 
     // Síðast skráð
@@ -1524,6 +1541,7 @@
       cull: ['Merktar til förgunar', toCull, e => esc(lastCull(e.num).value)] };
     el.querySelectorAll('[data-todo]').forEach(b => b.addEventListener('click', () => {
       if (b.dataset.todo === 'syncfail') return syncDialog();
+      if (b.dataset.todo === 'backup') return makeBackup();
       const [t, l, s] = lists[b.dataset.todo]; listDialog(t, l, s); }));
     syncStatus();   // rétt staða samstillingar í hausnum (bíða / tókst ekki að senda / ótengt)
   }
@@ -1610,7 +1628,7 @@
       const mean = peers.length ? peers.reduce((s, v) => s + v, 0) / peers.length : null;
       const T = [['Skrokkgæði', 'skrokk'], ['Gerð', 'gerd'], ['Fita', 'fita'], ['Ómvöðvi', 'omvodvi'], ['Ómfita', 'omfita'], ['Frjósemi', 'frjosemi'],
         ['Mjólkurlagni', 'mjolk'], ['Fallþungi', 'fallth_b'], ['Fallþ. móður', 'fallth_m'], ['Riðuþol', 'riduonaemi']];
-      const where = [(bl.stadsetning || '').includes(HOME_FARM_ID) ? '' : (bl.stadsetning || '').replace(/^\d+\s*/, ''), bl.hrutur_tegund || ''].filter(Boolean).join(' · ');
+      const where = [HOME_FARM_ID && (bl.stadsetning || '').includes(HOME_FARM_ID) ? '' : (bl.stadsetning || '').replace(/^\d+\s*/, ''), bl.hrutur_tegund || ''].filter(Boolean).join(' · ');
       return `<div class="blup">
         <div class="blhead"><div class="blbig ${blCls(bl.heild)}">${fmtB(bl.heild)}</div>
           <div><strong>Kynbótamat</strong><small>${rank ? `${rank}. sæti af ${peers.length} lifandi ${a.sex === 'Ær' ? 'ám' : 'hrútum'} · meðaltal ${fmtB(mean)}` : 'Heildareinkunn'}${where ? ' · ' + esc(where) : ''}</small></div></div>
@@ -1802,6 +1820,7 @@
     const ra = by('ridu_aer').filter(r => r.kodi && r.gildi != null); if (ra.length) RIDU_AER = Object.fromEntries(ra.map(r => [r.kodi, Number(r.gildi)]));
     const rh = by('ridu_hrutar').filter(r => r.kodi && r.gildi != null);
     if (rh.length) RIDU_HRUT = rh.map(r => ({ y: r.kodi, pct: Number(r.gildi), rest: String(r.auka || '').split(',').map(s => s.trim()).filter(Boolean), restTxt: r.heiti }));
+    const ho = by('ridu_holf'); RIDU_HOLF = ho.length ? ho[0].heiti : '';   // heiti varnarhólfsins (sýnt á riðuáætlunarspjaldinu ef það er skráð)
   }
   const cullReason = v => String(v || '').split(' – ')[0];
   const cullNote = v => String(v || '').split(' – ').slice(1).join(' – ');
@@ -2006,6 +2025,52 @@
       const l = failedOps(); store.set('outbox_villur', l.filter(x => x.big));
       for (const x of l) if (!x.big) outbox.push(x.op);
       store.set('outbox', outbox); dlg.close(); after(); flush();
+    });
+    dlg.onclose = null; dlg.returnValue = '';
+    if (!dlg.open) dlg.showModal();
+  }
+
+  // ---------- Afrit: allar skráningar í eina skrá ----------
+  // Skráningarnar (atburðir, fang, burður, talningar …) eru hvergi til nema í grunninum. Afritið er ein JSON-skrá með töflum appsins
+  // eins og þær eru í grunninum (allar raðir, líka þær sem hefur verið eytt), svo hægt sé að endurheimta ef eitthvað fer úrskeiðis.
+  // Fjárvís-gögnin (kynbótamat, slátrun …) eru ekki með – þau má alltaf sækja aftur úr Fjárvís – og ekki myndirnar sjálfar.
+  const BACKUP = { gripir: ['num'], atburdir: ['id'], vidvaranir: ['id'], burdur: ['id'], lomb: ['id'], fang: ['id'], talningar: ['id'], talning_skannar: ['talning_id', 'num'],
+    myndir: ['id'], saedingarhrutar: ['num'], vallistar: ['id'], litir: ['heiti'], hornalag: ['heiti'] };
+  async function makeBackup() {
+    if (mode !== 'cloud' || !sb) return;
+    if (!navigator.onLine) { toast('Ekkert netsamband – afritið er tekið úr grunninum og þarf net'); return; }
+    toast('Tek afrit…');
+    const tables = {};
+    try {
+      await Promise.all(Object.entries(BACKUP).map(async ([t, keys]) => {
+        try { tables[t] = await all(() => keys.reduce((b, k) => b.order(k), sb.from(t).select('*'))); }
+        catch (e) { if (errKind(e) !== 'data') throw e; }   // tafla sem er ekki til í grunninum: sleppt
+      }));
+    } catch (err) { console.warn('Afrit', err); toast('Afrit tókst ekki – náði ekki í grunninn. Reyndu aftur.'); return; }
+    const n = t => (tables[t] || []).length, del = t => (tables[t] || []).filter(r => r.eytt).length;
+    const blob = new Blob([JSON.stringify({ app: 'Forysta', utgafa: APP_VERSION, tekid: new Date().toISOString(), tekid_af: userEmail,
+      skyring: 'Afrit af töflum appsins í Supabase: allar raðir, líka eyddar (eytt = true). Fjárvís-gögn (kynbótamat, slátrun o.fl.) og myndirnar sjálfar eru ekki með.',
+      bidrod_i_thessu_taeki: outbox, komst_ekki_i_grunninn_ur_thessu_taeki: failedOps(), toflur: tables })], { type: 'application/json' });
+    const name = `forysta-afrit_${isoToday()}.json`;
+    // Skráin er vistuð með sérstakri ýtingu: deiligluggi símans opnast aðeins ef ýtt er rétt áður.
+    const dlg = $('#dlg');
+    $('#dlgTitle').textContent = 'Afrit tilbúið';
+    $('#dlgOk').textContent = 'Loka';
+    $('#dlgBody').innerHTML = `
+      <ul class="list">
+        <li><span>Gripir<div class="sub">${live.length} lifandi, auk dauðra og forfeðra</div></span><span>${n('gripir')}</span></li>
+        <li><span>Atburðir<div class="sub">þyngd, lyf, athugasemdir, fósturtalning, förgun, ásetningarval${del('atburdir') ? ` · ${del('atburdir')} eyddir fylgja með` : ''}</div></span><span>${n('atburdir')}</span></li>
+        <li><span>Fangskráningar</span><span>${n('fang')}</span></li>
+        <li><span>Burðir<div class="sub">${n('lomb')} lömb</div></span><span>${n('burdur')}</span></li>
+        <li><span>Viðvaranir</span><span>${n('vidvaranir')}</span></li>
+        <li><span>Talningar<div class="sub">${n('talning_skannar')} skannanir</div></span><span>${n('talningar')}</span></li>
+        <li><span>Annað<div class="sub">sæðingarhrútar, vallistar, litir og horn, skrá yfir myndir</div></span><span>${n('saedingarhrutar') + n('vallistar') + n('litir') + n('hornalag') + n('myndir')}</span></li>
+      </ul>
+      <button type="button" id="backupSave">Vista skrána (${Math.max(1, Math.round(blob.size / 1024))} KB)</button>
+      <p class="lbl">Skráin heitir ${esc(name)}. Geymdu hana utan símans, t.d. í OneDrive eða sendu þér hana í tölvupósti. Hún inniheldur gögn um hjörðina, svo ekki setja hana á opinn stað. Myndirnar sjálfar og Fjárvís-gögnin eru ekki í henni.</p>`;
+    $('#dlgBody').querySelector('#backupSave').addEventListener('click', async () => {
+      if (!(await saveFile(name, blob))) return;
+      store.set('lastBackup', Date.now()); dlg.close(); toast('Afrit vistað: ' + name); refreshUi(true);
     });
     dlg.onclose = null; dlg.returnValue = '';
     if (!dlg.open) dlg.showModal();
@@ -2585,9 +2650,24 @@
   });
   function downloadCsv(lines, name) {
     const blob = new Blob(['﻿' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8' });
+    saveFile(name, blob);
+  }
+  // Vista skrá úr appinu. Á iPhone/iPad er deiligluggi símans notaður („Vista í Skrár“, AirDrop, póstur) því venjulegt niðurhal
+  // virkar illa í vöfrum eins og Bluefy; annars staðar venjulegt niðurhal. Skilar false ef hætt var við.
+  async function saveFile(name, blob) {
+    const iOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    if (iOS && navigator.canShare && navigator.share) {
+      try {
+        for (const type of [blob.type.split(';')[0], 'text/plain']) {
+          const f = new File([blob], name, { type });
+          if (navigator.canShare({ files: [f] })) { await navigator.share({ files: [f] }); return true; }
+        }
+      } catch (err) { if (err && err.name === 'AbortError') return false; /* annars: reyna venjulegt niðurhal */ }
+    }
     const link = document.createElement('a');
-    link.href = URL.createObjectURL(blob); link.download = name; link.click();
-    setTimeout(() => URL.revokeObjectURL(link.href), 2000);
+    link.href = URL.createObjectURL(blob); link.download = name; document.body.appendChild(link); link.click(); link.remove();
+    setTimeout(() => URL.revokeObjectURL(link.href), 4000);
+    return true;
   }
 
   // ---------- Talning ----------
@@ -2762,9 +2842,10 @@
       ? `<button type="button" id="syncStatus" class="sync ok" title="Staða samstillingar – ýttu til að sjá nánar">Samstillt</button> Innskráð(ur): <strong>${esc(userEmail)}</strong> · <button type="button" class="link2" id="btnPw">Breyta lykilorði</button> · <button type="button" class="link2" id="btnLogout">Skrá út</button>`
       : `<span class="sync off">Aðeins í þessu tæki</span> <button type="button" class="secondary" id="btnLogin">Skrá inn í sameiginleg gögn</button>`;
     foot.innerHTML = `<div>${who}</div><div>${DATA.animals.length ? `Gögn: ${esc(DATA.source)} (${esc(DATA.updated)}) · ${live.length} lifandi gripir` : ''}
-      ${(mode === 'cloud' || !window.FJAR_DATA) ? ' · <button type="button" class="link2" id="loadData">Uppfæra gögn úr Fjárvís</button>' : ''}${mode === 'cloud' ? ' · <button type="button" class="link2" id="btnResync">Sækja allt aftur</button>' : ''}</div>
-      <div class="ver">Útgáfa ${APP_VERSION}${navigator.serviceWorker && navigator.serviceWorker.controller ? ' · opnast án nets ✓' : ''}${document.body.dataset.version !== APP_VERSION ? ' · <strong>síðan er úrelt – endurhlaððu</strong>' : ''}</div>`;
+      ${(mode === 'cloud' || !window.FJAR_DATA) ? ' · <button type="button" class="link2" id="loadData">Uppfæra gögn úr Fjárvís</button>' : ''}${mode === 'cloud' ? ' · <button type="button" class="link2" id="btnResync">Sækja allt aftur</button> · <button type="button" class="link2" id="btnBackup">Taka afrit</button>' : ''}</div>
+      <div class="ver">Útgáfa ${APP_VERSION}${navigator.serviceWorker && navigator.serviceWorker.controller ? ' · opnast án nets ✓' : ''}${mode === 'cloud' && store.get('lastBackup', 0) ? ` · afrit tekið ${fmtDate(store.get('lastBackup', 0))}` : ''}${document.body.dataset.version !== APP_VERSION ? ' · <strong>síðan er úrelt – endurhlaððu</strong>' : ''}</div>`;
     const rs = $('#btnResync'); if (rs) rs.addEventListener('click', resyncAll);
+    const bk = $('#btnBackup'); if (bk) bk.addEventListener('click', makeBackup);
     const bl = $('#btnLogin'); if (bl) bl.addEventListener('click', login);
     const bo = $('#btnLogout'); if (bo) bo.addEventListener('click', logout);
     const bp = $('#btnPw'); if (bp) bp.addEventListener('click', changePassword);

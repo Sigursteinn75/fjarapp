@@ -1,19 +1,26 @@
-# Gögn um hjörðina fara ALDREI í opinberu geymsluna.
-data.js
-fjarapp-gogn.json
-*.xlsx
-*.csv
-# Verkfæri sem innihalda eða búa til gögn
-tools/
+# LEYFISLISTI: geymslan er opinber, svo ALLT er útilokað nema skrárnar sem eru taldar upp hér.
+# Gögn um hjörðina (data.js, fjarapp-*.json, xlsx, csv), verkfæri (tools/), skjöl, skjámyndir og afrit
+# komast því aldrei inn fyrir slysni – líka þótt `git add -A` sé notað eða ný skrá sé sett í möppuna.
+# Ný skrá sem Á að fara inn er bætt við hér fyrir neðan.
+/*
 
-# Skjöl og heimildir (t.d. hrútaskrá) fara ekki í opinberu geymsluna
-*.pdf
-*.xls
-*.docx
+!/.gitignore
+!/index.html
+!/app.js
+!/style.css
+!/sw.js
+!/manifest.webmanifest
+!/apple-touch-icon.png
+!/favicon-32.png
+!/icon-192.png
+!/icon-512.png
 
-fjarapp-slatrun.json
-fjarapp-lamba-afdrif.json
-fjarapp-kynbaetur.json
-greining/
-fjarapp-hrutamyndir.json
-leidbeiningar-myndir/
+# Supabase-safnið sem fylgir appinu
+!/lib/
+/lib/*
+!/lib/supabase.js
+
+# Uppsetning gagnagrunnsins (aðeins töflur og reglur – engin gögn um hjörðina)
+!/supabase/
+/supabase/*
+!/supabase/*.sql
