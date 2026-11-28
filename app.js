@@ -20,7 +20,7 @@
   // ---------- Hjálparföll ----------
   const $ = s => document.querySelector(s);
   const on = (s, ev, fn) => { const el = document.querySelector(s); if (el) el.addEventListener(ev, fn); else console.warn('Vantar ' + s); };
-  const APP_VERSION = '2026-11-28ag';
+  const APP_VERSION = '2026-11-28ah';
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const p2 = n => String(n).padStart(2, '0');
   const fmtTime = ts => { const d = new Date(ts); return `${p2(d.getHours())}:${p2(d.getMinutes())}`; };
@@ -103,6 +103,13 @@
   }
   // Riðuflokkar landsáætlunar: V = R171, MV = T137/C151/H154, VRQ = V136 (áhætta), x = annað. Arfgerðargreining (tafla arfgerdir) gengur fyrir flöggum gripalistans.
   const ARF = { byId: new Map(), byNum: new Map() };
+  // Riðuáætlun og tilbúnar viðvaranir – sjálfgefin gildi; lesin úr SQL-töflunni vallistar ef hún er til (applyVallistar)
+  let RIDU_AER = { 2026: 25, 2027: 37, 2028: 50, 2029: 63, 2030: 77, 2031: 90 };
+  let RIDU_HRUT = [{ y: 2026, pct: 25, rest: ['V', 'MV', 'MVMV'], restTxt: 'V/x eða MV/x' }, { y: 2027, pct: 50, rest: ['V', 'MV', 'MVMV'], restTxt: 'V/x eða MV/x' },
+    { y: 2028, pct: 75, rest: ['MVMV'], restTxt: 'MV/MV' }];
+  const ramTarget = y => { const t = RIDU_HRUT.filter(x => x.y <= y).sort((a, b) => b.y - a.y)[0]; return t ? { pct: t.pct, rest: t.rest, restTxt: t.restTxt } : null; };
+  const eweTarget = y => { let v = 0; for (const k of Object.keys(RIDU_AER).map(Number).sort((a, b) => a - b)) if (k <= y) v = RIDU_AER[k]; return v; };
+  let ALERT_PRESETS = ['Ekki setja á', 'Sónarskoða', 'Lyfjagjöf', 'Skoða júgur', 'Skoða klaufir', 'Selja'];
   const alFlag = f => f === 7 ? 'V' : [3, 5, 6, 8, 9].includes(f) ? 'MV' : f === 2 ? 'VRQ' : f === 1 || f === 4 ? 'x' : null;
   const alGeno = c => c === 'R' ? 'V' : c === 'T' || c === 'C' || c === 'H' ? 'MV' : c === 'V' ? 'VRQ' : c === '-' || c === 'N' ? 'x' : null;
   function riduCat(a) {
@@ -286,6 +293,10 @@
       const srt = l => l.sort((x, y) => (x.rodun ?? x.kodi ?? 999) - (y.rodun ?? y.kodi ?? 999) || x.heiti.localeCompare(y.heiti));
       colorList = li.error ? [] : srt(li.data); hornList = ho.error ? [] : srt(ho.data);
     } catch (e) { colorList = []; hornList = []; }
+    try {
+      const vl = await sb.from('vallistar').select('flokkur,kyn,kodi,heiti,gildi,auka,rodun').eq('virkur', true);
+      if (!vl.error && vl.data.length) { applyVallistar(vl.data); store.set('vallistar', vl.data); }
+    } catch (e) { console.warn('vallistar:', e.message); }
     try {
       const ph = await all(() => sb.from('myndir').select('id,num,slod,tekin,skrad_af').eq('eytt', false).order('tekin', { ascending: false }).order('id'));
       photos = new Map();
@@ -505,8 +516,8 @@
   // + riðuflokkur (V/V best, VRQ verst) − skyldleikarækt. Hrútlömb: aðeins V/V eða V/MV teljast hrútsefni (riðuáætlun).
   let domar = [];
   const aset = { year: null, sex: 'G', sort: 'score', n: {} };
-  const ASET_RAM_PCT = y => y <= 2025 ? 0 : y === 2026 ? 25 : y === 2027 ? 50 : 75;
-  const ASET_EWE_PCT = y => ({ 2026: 25, 2027: 37, 2028: 50, 2029: 63, 2030: 77, 2031: 90 })[y] ?? (y > 2031 ? 90 : 0);
+  const ASET_RAM_PCT = y => ramTarget(y)?.pct ?? 0;
+  const ASET_EWE_PCT = y => eweTarget(y);
   const RIDU_BONUS = { VV: 0.9, VMV: 0.7, V: 0.45, MVMV: 0.3, MV: 0.15, x: -0.4, risk: -1.5, empty: -0.2 };
   const binOfFlags = (f1, f2) => { const al = [alFlag(f1), alFlag(f2)];
     if (al.includes('VRQ')) return 'risk';
@@ -848,8 +859,7 @@
 
     // Riðuáætlun (landsáætlun, Tröllaskagahólf): markmið hrúta og áa eftir haustum, borið saman við stöðu búsins.
     const autumn = m >= 6 ? now.getFullYear() : now.getFullYear() - 1;   // fengitími í jan. tilheyrir enn síðasta hausti
-    const RAM_T = y => y <= 2025 ? null : y === 2026 ? { pct: 25, rest: ['V', 'MV', 'MVMV'], restTxt: 'V/x eða MV/x' } : y === 2027 ? { pct: 50, rest: ['V', 'MV', 'MVMV'], restTxt: 'V/x eða MV/x' } : { pct: 75, rest: ['MVMV'], restTxt: 'MV/MV' };
-    const EWE_T = { 2026: 25, 2027: 37, 2028: 50, 2029: 63, 2030: 77, 2031: 90 };
+    const RAM_T = ramTarget, EWE_T = RIDU_AER;   // úr vallistum (SQL) eða sjálfgefnu gildunum
     const rc = new Map(live.map(a => [a.num, riduCat(a)]));
     const binOf = a => rc.get(a.num).bin;
     const isTop = a => ['VV', 'VMV'].includes(binOf(a));
@@ -1389,7 +1399,19 @@
   let fetusMode = !!store.get('fetusMode', false); // talningarhamur í þessu tæki
   const typeLabel = t => TYPES[t] || t;
   // Ástæða förgunar – sami listi og „Skrá ástæðu förgunar“ í Fjárvís. Vistað sem atburður af tegund 'cull'.
-  const CULL_REASONS = ['Elli', 'Fóðrunarvandamál', 'Fótavandamál', 'Almenn vanheilsa', 'Kviðslit', 'Bóglos', 'Fellt vegna arfgerðar', 'Annað'];
+  let CULL_REASONS = ['Elli', 'Fóðrunarvandamál', 'Fótavandamál', 'Almenn vanheilsa', 'Kviðslit', 'Bóglos', 'Fellt vegna arfgerðar', 'Annað'];
+  // Vallistar úr SQL (tafla vallistar) koma í stað innbyggðu listanna; vantar flokk → innbyggði listinn gildir áfram
+  function applyVallistar(rows) {
+    if (!Array.isArray(rows) || !rows.length) return;
+    const by = f => rows.filter(r => r.flokkur === f).sort((a, b) => (a.rodun ?? a.kodi ?? 0) - (b.rodun ?? b.kodi ?? 0));
+    const ev = by('atburdur');
+    if (ev.length) { const o = { L: [], H: [], 'Æ': [] }; for (const r of ev) if (o[r.kyn]) o[r.kyn].push(r.kodi != null ? `${r.kodi} ${r.heiti}` : r.heiti); for (const k in o) if (o[k].length) FJ_EVENTS[k] = o[k]; }
+    const fo = by('forgun'); if (fo.length) CULL_REASONS = fo.map(r => r.heiti);
+    const vi = by('vidvorun'); if (vi.length) ALERT_PRESETS = vi.map(r => r.heiti);
+    const ra = by('ridu_aer').filter(r => r.kodi && r.gildi != null); if (ra.length) RIDU_AER = Object.fromEntries(ra.map(r => [r.kodi, Number(r.gildi)]));
+    const rh = by('ridu_hrutar').filter(r => r.kodi && r.gildi != null);
+    if (rh.length) RIDU_HRUT = rh.map(r => ({ y: r.kodi, pct: Number(r.gildi), rest: String(r.auka || '').split(',').map(s => s.trim()).filter(Boolean), restTxt: r.heiti }));
+  }
   const cullReason = v => String(v || '').split(' – ')[0];
   const cullNote = v => String(v || '').split(' – ').slice(1).join(' – ');
   const lastCull = num => events.filter(e => e.num === num && e.type === 'cull').sort((a, b) => b.ts - a.ts)[0];
@@ -1562,7 +1584,7 @@
   }
 
   async function editAlerts(a) {
-    const presets = ['Ekki setja á', 'Sónarskoða', 'Lyfjagjöf', 'Skoða júgur', 'Skoða klaufir', 'Selja'];
+    const presets = ALERT_PRESETS;
     const cur = new Set(alerts[a.num] || []);
     const custom = [...cur].filter(t => !presets.includes(t));
     const body = `<div class="chips">${presets.map(p => `<button type="button" class="${cur.has(p) ? 'on' : ''}" data-t="${esc(p)}">${esc(p)}</button>`).join('')}</div>
@@ -2223,6 +2245,7 @@
   }
 
   // ---------- Ræsing ----------
+  applyVallistar(store.get('vallistar', []));   // síðustu vallistar úr SQL (virka líka án nets)
   loadLocal();
   refreshUi(true);
   if (sb) {
