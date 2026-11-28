@@ -20,7 +20,7 @@
   // ---------- Hjálparföll ----------
   const $ = s => document.querySelector(s);
   const on = (s, ev, fn) => { const el = document.querySelector(s); if (el) el.addEventListener(ev, fn); else console.warn('Vantar ' + s); };
-  const APP_VERSION = '2026-11-28ah';
+  const APP_VERSION = '2026-11-28ai';
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const p2 = n => String(n).padStart(2, '0');
   const fmtTime = ts => { const d = new Date(ts); return `${p2(d.getHours())}:${p2(d.getMinutes())}`; };
@@ -307,6 +307,9 @@
       domar = (await all(() => sb.from('domar').select('id,ar,gripur,kyn,stada,fadir,modir,lifthungi,omvodvi,omfita,logun,laeri,heildarstig,flag1,flag2').order('id')))
         .map(r => { for (const k of ['lifthungi', 'omvodvi', 'omfita', 'logun', 'laeri', 'heildarstig']) if (r[k] != null) r[k] = Number(r[k]); return r; });
     } catch (e) { domar = []; console.warn('domar:', e.message); }
+    try {
+      burdirFj = await all(() => sb.from('burdir_fjarvis').select('id,aer,ar,burdur,afdrif_fangs').order('id'));
+    } catch (e) { burdirFj = []; console.warn('burdir_fjarvis:', e.message); }
     ARF.byId.clear(); ARF.byNum.clear();
     try {
       for (const r of await all(() => sb.from('arfgerdir').select('id,num,flag1,flag2').order('id'))) {
@@ -577,14 +580,117 @@
     const decided = rows.some(r => r.d.stada === 'Dautt') && rows.some(r => r.d.stada === 'Lifandi');
     return { rows, decided };
   }
+  // ---------- Förgunartillögur: x-ær (og VRQ) fyrst, svo ógreindar, svo eftir förgunareinkunn ----------
+  // Förgunareinkunn (hærri = frekar farga) = vegin z-gildi meðal fullorðinna áa: lágt kynbótamat og frjósemismat,
+  // léleg lömb (fallþungi miðað við sama ár), lambadauði, fá lömb í burði, geldar, aldur, atburðir (júgur, fætur,
+  // tannlos, „Farga næsta haust“…) og viðvaranir („Ekki setja á“, „Selja“). V/V og V/MV ær færast aftar.
+  let burdirFj = [];
+  const CULL_EV = { 1: .6, 16: .7, 24: .5, 25: .5, 26: .5, 27: .5, 28: .5, 12: .6, 33: .6, 34: .5, 8: .7, 10: 1.5, 11: .5, 21: .5, 14: .4, 13: .3, 22: -.3 };
+  const CULL_RIDA = { VV: -.9, VMV: -.7, V: -.45, MVMV: -.3, MV: -.15, x: 0, risk: 0, empty: 0 };
+  // 0 = staðfest x/x eða VRQ · 1 = ógreind eða hálfgreind x/? (gæti borið V) · 2 = aðrar
+  const cullGroup = (b, full) => b === 'risk' || (b === 'x' && full) ? 0 : b === 'empty' || (b === 'x' && !full) ? 1 : 2;
+  function cullRows(Y) {
+    const yk = {}; for (const s of slaughter) if (s.tegund === 'lamb' && s.kg != null) (yk[s.ar] = yk[s.ar] || []).push(s.kg);
+    const yMean = {}; for (const y in yk) yMean[y] = yk[y].reduce((a, b) => a + b, 0) / yk[y].length;
+    const bBy = new Map(); for (const b of burdirFj) { const n = numOf(b.aer); if (n) { if (!bBy.has(n)) bBy.set(n, []); bBy.get(n).push(b); } }
+    const ewes = live.filter(a => a.sex === 'Ær' && a.year && Number(a.year) < Y);   // ekki gimbrar haustsins
+    const rows = ewes.map(a => {
+      const bl = blupOf(a) || {}, rc = riduCat(a);
+      const sl = slaughter.filter(s => s.tegund === 'lamb' && s.kg != null && numOf(s.modir) === a.num && yMean[s.ar] != null);
+      const kgDiff = sl.length ? sl.reduce((t, s) => t + s.kg - yMean[s.ar], 0) / sl.length : null;
+      const os = offspringStats(a.num, 'modir');
+      const bs = bBy.get(a.num) || [], held = bs.filter(b => b.afdrif_fangs === 1 && b.burdur != null);
+      const meanL = held.length ? held.reduce((t, b) => t + b.burdur, 0) / held.length : null;
+      const geld = bs.filter(b => b.afdrif_fangs === 3).length, lastB = bs.slice().sort((p, q) => q.ar - p.ar)[0];
+      const evs = events.filter(e => e.num === a.num && e.type === 'fjev').map(e => ({ code: Number(String(e.value).split(' ')[0]), txt: String(e.value).replace(/^\d+\s*/, '') }));
+      const al = (alerts[a.num] || []).filter(t => /ekki setja á|selja|farga/i.test(t));
+      return { a, bl, bin: rc.bin, full: rc.full, age: Y - Number(a.year), kgDiff, deadPct: os.tot >= 3 ? os.deadPct : null, nLambs: os.tot,
+        meanL, geld, lastB, evs, al, cull: lastCull(a.num) };
+    });
+    const W = [['heild', -.25, r => r.bl.heild], ['frj', -.15, r => r.bl.frjosemi], ['kg', -.15, r => r.kgDiff], ['dead', .10, r => r.deadPct], ['meanL', -.15, r => r.meanL], ['age', .10, r => r.age]];
+    const st = {}; for (const [k, , f] of W) { const v = rows.map(f).filter(x => x != null && !isNaN(x)).map(Number); const m = v.length ? v.reduce((s, x) => s + x, 0) / v.length : 0;
+      st[k] = { m, sd: v.length > 1 ? Math.sqrt(v.reduce((s, x) => s + (x - m) ** 2, 0) / (v.length - 1)) : 0 }; }
+    for (const r of rows) {
+      let S = 0;
+      for (const [k, w, f] of W) { const v = f(r); if (v == null || isNaN(v) || !st[k].sd) continue; S += w * (Number(v) - st[k].m) / st[k].sd; }
+      S += .25 * r.geld + r.evs.reduce((t, e) => t + (CULL_EV[e.code] || 0), 0) + (r.al.length ? .8 : 0) + (CULL_RIDA[r.bin] ?? 0);
+      r.S = S; r.score = Math.max(0, Math.min(100, Math.round(50 + 15 * S))); r.grp = cullGroup(r.bin, r.full);
+    }
+    return rows.sort((p, q) => p.grp - q.grp || q.S - p.S);
+  }
+  function renderCull() {
+    const Y = aset.year;
+    const rows = cullRows(Y);
+    const nKey = `${Y}F`;
+    // Gimbrar haustsins (valdar eða tillaga) – sjálfgefið er fargað jafnmörgum ám svo hjörðin haldist jafnstór
+    const g = asetCohort(Y, 'G'); const gAny = g.rows.some(r => r.pick != null);
+    const gN = aset.n[`${Y}G`] ?? (g.decided ? g.rows.filter(r => r.d.stada === 'Lifandi').length : 0);
+    let k = 0; const gChosen = g.rows.filter(r => gAny ? r.pick === true : (!r.gate && k++ < gN));
+    if (aset.n[nKey] == null) aset.n[nKey] = gChosen.length || Math.round(rows.length * 0.15);
+    const N = Math.max(0, Math.min(rows.length, aset.n[nKey]));
+    const order = { tillaga: (p, q) => p.grp - q.grp || q.S - p.S, score: (p, q) => q.S - p.S, age: (p, q) => q.age - p.age || q.S - p.S, blup: (p, q) => (p.bl.heild ?? 999) - (q.bl.heild ?? 999) }[aset.csort || 'tillaga'];
+    const ranked = rows.slice().sort(order);
+    ranked.forEach((r, i) => { r.rank = i + 1; r.rec = i < N; });
+    const marked = rows.filter(r => r.cull);
+    // Áhrif á riðuáætlun: ær eftir förgun tillögunnar (eða merktra ef einhverjar) + gimbrar haustsins (valdar eða tillaga)
+    const out = new Set((marked.length ? marked : ranked.filter(r => r.rec)).map(r => r.a.num));
+    const keep = rows.filter(r => !out.has(r.a.num));
+    const good = ['VV', 'VMV', 'V', 'MVMV', 'MV'];
+    const tot = keep.length + gChosen.length, nGood = keep.filter(r => good.includes(r.bin)).length + gChosen.filter(r => good.includes(r.bin)).length;
+    const nX = keep.filter(r => r.bin === 'x').length + gChosen.filter(r => r.bin === 'x').length;
+    const pct = tot ? nGood / tot * 100 : 0, target = eweTarget(Y), xPct = tot ? nX / tot * 100 : 0;
+    $('#asetTitle').textContent = `${rows.length} ær · ${rows.filter(r => r.grp === 0).length} staðfestar x/x eða VRQ · ${marked.length} merktar`;
+    $('#asetSummary').innerHTML = `
+      <div class="hrow"><span class="lbl">Ær til förgunar</span>
+        <span class="stepper"><button type="button" data-n="-1" aria-label="Færri">−</button><b>${N}</b><button type="button" data-n="1" aria-label="Fleiri">+</button></span></div>
+      <div class="hrow"><span class="lbl">${marked.length ? `Merktar til förgunar: <b>${marked.length}</b>` : `Tillaga: <b>${N}</b> efstu`} · ásettar gimbrar ${gChosen.length}</span></div>
+      <div class="hrow"><span class="lbl">Ær með V eða MV eftir förgun og ásetningu</span><span class="cnt ${pct > target ? 'ok' : 'bad'}">${pct1(pct)}${target ? ` · markmið &gt;${target}%` : ''}</span></div>
+      <div class="rpbar"><div class="fill ${pct > target ? 'ok' : 'bad'}" style="width:${Math.min(100, pct)}%"></div>${target ? `<i style="left:${target}%"></i>` : ''}</div>
+      <div class="hrow"><span class="lbl">x/x ær eftir: ${nX} (${pct1(xPct)}) · markmið 2031 &lt;10%</span></div>
+      <div class="segctl asetsort cullsort">${[['tillaga', 'Tillaga'], ['score', 'Einkunn'], ['age', 'Aldur'], ['blup', 'Kynbótamat']].map(([k2, t]) => `<button type="button" data-csort="${k2}" class="${(aset.csort || 'tillaga') === k2 ? 'on' : ''}">${t}</button>`).join('')}</div>`;
+    const nf = v => v == null ? '–' : String(Math.round(v * 10) / 10).replace('.', ',');
+    const grpHead = { 0: 'Staðfestar x/x og VRQ – fyrst út samkvæmt riðuáætlun', 1: 'Ógreindar eða hálfgreindar (x/?) – gætu borið V, arfgerðargreina', 2: 'Aðrar ær eftir förgunareinkunn' };
+    let lastG = null;
+    $('#asetList').innerHTML = ranked.map(r => {
+      const head = (aset.csort || 'tillaga') === 'tillaga' && r.grp !== lastG ? `<li class="cullhead">${grpHead[r.grp]}</li>` : ''; lastG = r.grp;
+      const a = r.a, why = [];
+      if (r.bl.heild != null) why.push(`kynbótamat ${fmtB(r.bl.heild)}${r.bl.frjosemi != null ? ` · frjósemi ${fmtB(r.bl.frjosemi)}` : ''}`);
+      if (r.meanL != null) why.push(`${nf(r.meanL)} lömb í burði${r.geld ? ` · geld ${r.geld}×` : ''}`);
+      if (r.kgDiff != null) why.push(`lömb ${r.kgDiff >= 0 ? '+' : ''}${kgTxt(r.kgDiff)} kg`);
+      if (r.deadPct != null && r.deadPct > 0) why.push(`lambadauði ${pct1(r.deadPct)}`);
+      return `${head}<li class="asetrow${r.rec ? ' on' : ''}${r.cull ? ' culled' : ''}" data-num="${esc(a.num)}">
+        <div class="asettop">
+          <span class="asetrank">${r.rank}</span>
+          <span class="asetname"><button type="button" class="plink" data-num="${esc(a.num)}">${esc(label(a))} ›</button><small>${r.age} vetra${a.sire ? ' · ' + esc(numOf(a.sire)) : ''}</small></span>
+          <span class="gchip" style="background:${binColor(r.bin)};color:#fff">${r.bin === 'x' && !r.full ? 'x/?' : esc(binLabel(r.bin)) + (r.full || r.bin === 'empty' ? '' : '?')}</span>
+          <span class="asetscore ${r.score >= 65 ? 'b0' : r.score >= 55 ? 'b1' : r.score >= 45 ? 'b2' : 'b3'}" title="Förgunareinkunn – hærri = frekar farga">${r.score}</span>
+          <button type="button" class="asetpick cullpick${r.cull ? ' on' : ''}" data-cull="${esc(a.num)}" aria-label="${r.cull ? 'Breyta förgun' : 'Merkja til förgunar'}">${r.cull ? '✕' : '−'}</button>
+        </div>
+        ${why.length ? `<div class="sub">${why.join(' · ')}</div>` : ''}
+        ${r.evs.length || r.al.length ? `<div class="sub">${[...r.evs.map(e => esc(e.txt.split(' – ')[0])), ...r.al.map(esc)].join(' · ')}</div>` : ''}
+        ${r.cull ? `<div class="kinwarn">Merkt til förgunar: ${esc(cullReason(r.cull.value))}</div>` : ''}
+      </li>`; }).join('');
+    $('#asetList').querySelectorAll('.plink[data-num]').forEach(b => b.addEventListener('click', () => { const x = byNum.get(b.dataset.num); if (x) { showTab('scan'); show(x, { quiet: true }); scrollTo(0, 0); } }));
+    $('#asetList').querySelectorAll('[data-cull]').forEach(b => b.addEventListener('click', async () => {
+      const x = byNum.get(b.dataset.cull); if (!x) return;
+      const r = rows.find(y => y.a === x);
+      current = x;
+      await action('cull', { suggest: r && r.grp === 0 ? 'Fellt vegna arfgerðar' : '' });
+      renderAset();
+    }));
+    $('#asetSummary').querySelectorAll('[data-n]').forEach(b => b.addEventListener('click', () => { aset.n[nKey] = Math.max(0, Math.min(rows.length, N + Number(b.dataset.n))); renderAset(); }));
+    $('#asetSummary').querySelectorAll('[data-csort]').forEach(b => b.addEventListener('click', () => { aset.csort = b.dataset.csort; renderAset(); }));
+  }
   function renderAset() {
-    const years = [...new Set(domar.map(d => d.ar))].filter(y => domar.filter(d => d.ar === y).length >= 5).sort((a, b) => b - a);
+    document.querySelector('.asetsort:not(.cullsort)').hidden = aset.sex === 'F';
+    const years =[...new Set(domar.map(d => d.ar))].filter(y => domar.filter(d => d.ar === y).length >= 5).sort((a, b) => b - a);
     const ys = $('#asetYear');
     if (!years.length) { $('#asetList').innerHTML = '<li class="hint">Engir lambadómar í gögnunum. Dómar haustsins koma úr Fjárvís (töflunni domar).</li>'; $('#asetSummary').innerHTML = ''; return; }
     if (!aset.year || !years.includes(aset.year)) aset.year = years[0];
     ys.innerHTML = years.map(y => `<option value="${y}"${y === aset.year ? ' selected' : ''}>Haust ${y}</option>`).join('');
     document.querySelectorAll('.asetsex [data-sex]').forEach(b => b.classList.toggle('on', b.dataset.sex === aset.sex));
     document.querySelectorAll('.asetsort [data-sort]').forEach(b => b.classList.toggle('on', b.dataset.sort === aset.sort));
+    if (aset.sex === 'F') return renderCull();
     const Y = aset.year, sex = aset.sex, isG = sex === 'G';
     const { rows, decided } = asetCohort(Y, sex);
     // Fjöldi til ásetningar: valið í þessu tæki, annars það sem var sett á (ef slátrun er búin), annars sami fjöldi og í fyrra
@@ -882,7 +988,7 @@
       const g = domar.filter(d => d.ar === asetYear && d.kyn === 'Gimbrarlamb').length, h = domar.filter(d => d.ar === asetYear && d.kyn === 'Hrútlamb').length;
       const picked = events.filter(e => e.type === 'aset').length;
       return `<div class="hcard" data-go="aset"><div class="hrow"><h3>Ásetning</h3><span class="lbl">haust ${asetYear} ›</span></div>
-        <div class="lbl" style="margin-top:6px">${g} gimbrar og ${h} hrútlömb dæmd. Röðun eftir dómum, kynbótamati foreldra, afurðum móður og riðuflokki.</div>
+        <div class="lbl" style="margin-top:6px">${g} gimbrar og ${h} hrútlömb dæmd. Röðun eftir dómum, kynbótamati foreldra, afurðum móður og riðuflokki – og förgunartillögur, x-ær fyrst.</div>
         ${picked ? '' : '<div class="sub" style="margin-top:4px">Ekkert valið enn – opnaðu til að sjá tillögu.</div>'}</div>`; })() : '';    const riduPlan = (rNow || ewes.length) ? `<div class="hcard ridplan">
       <div class="hrow"><h3>Riðuáætlun</h3><span class="lbl">Tröllaskagahólf · haust ${autumn}</span></div>
       ${rNow ? `<div class="rpsec">
@@ -1537,7 +1643,7 @@
     show(a, { quiet: true });
   }
 
-  async function action(act) {
+  async function action(act, aopt = {}) {
     const a = current; if (!a) return;
     if (act === 'name') return editName(a);
     if (act === 'alert') return editAlerts(a);
@@ -1556,7 +1662,7 @@
     }
     if (act === 'cull') {
       const lc = lastCull(a.num);
-      const cur = lc ? cullReason(lc.value) : '';
+      const cur = lc ? cullReason(lc.value) : (aopt.suggest || '');
       const p = dialog(`Förgun – ${label(a)}`, `<div class="lbl">Ástæða förgunar (sami listi og í Fjárvís)</div>
         <div class="chips cullchips">${CULL_REASONS.map(r => `<button type="button" data-v="${esc(r)}" class="${cur === r ? 'on' : ''}">${esc(r)}</button>`).join('')}</div>
         <input name="v" type="hidden" value="${esc(cur)}">

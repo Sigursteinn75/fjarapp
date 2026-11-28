@@ -538,3 +538,11 @@ details.fates summary { font-size: 13px; color: var(--accent); font-weight: 600;
 /* Atburðir eins og í Fjárvís */
 .fjkind { display: grid; grid-template-columns: repeat(3, 1fr); }
 #dlgBody select[name=v] { width: 100%; }
+
+/* Förgunartillögur */
+.asetsex { grid-template-columns: repeat(3, 1fr); }
+.cullhead { list-style: none; font-size: 13px; font-weight: 700; color: var(--muted); margin: 6px 2px 0; }
+.asetrow.culled { border-color: var(--bad); box-shadow: 0 0 0 1px var(--bad); }
+.cullpick { color: var(--bad); border-color: var(--bad); }
+.cullpick.on { background: var(--bad); color: #fff; }
+.asetsum .cullsort { margin: 4px 0 0; }.asetsort[hidden] { display: none; }
