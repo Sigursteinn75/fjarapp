@@ -20,7 +20,7 @@
   // ---------- Hjálparföll ----------
   const $ = s => document.querySelector(s);
   const on = (s, ev, fn) => { const el = document.querySelector(s); if (el) el.addEventListener(ev, fn); else console.warn('Vantar ' + s); };
-  const APP_VERSION = '2026-11-28as';
+  const APP_VERSION = '2026-11-28at';
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const p2 = n => String(n).padStart(2, '0');
   const fmtTime = ts => { const d = new Date(ts); return `${p2(d.getHours())}:${p2(d.getMinutes())}`; };
@@ -36,6 +36,8 @@
   // svo ær teljast ekki „fengnar“ af hrút síðasta árs þegar nýr fengitími byrjar.
   const seasonOf = t => { const d = new Date(typeof t === 'string' && t.length === 10 ? t + 'T12:00' : t); return d.getMonth() >= 6 ? d.getFullYear() + 1 : d.getFullYear(); };
   const curSeason = () => seasonOf(Date.now());
+  // Atburðir sem eru innri bókhald appsins og eiga ekki að sjást í listum: ásetningarval og merkingar á sóttum Fjárvís-skrám.
+  const HIDDEN_EVENTS = new Set(['aset', 'fjx']);
   // EUROP-gerð og fituflokkur í Fjárvís eru tölur á kvarðanum 2,5,8,11,14 (P/O/R/U/E og 1–5). Meðaltal → bókstafur með +/−.
   const scaleLabel = (v, labels) => { if (v == null || isNaN(v)) return '–'; const i = Math.max(0, Math.min(4, Math.round((v - 2) / 3))); const d = v - (2 + 3 * i); return labels[i] + (d > 0.5 ? '+' : d < -0.5 ? '−' : ''); };
   const gerdTxt = v => scaleLabel(v, ['P', 'O', 'R', 'U', 'E']);
@@ -1172,11 +1174,13 @@
     $('#dlgBody').innerHTML = `<div class="menu">
       <button type="button" data-go="count">Talning <span>${Object.keys(session.scanned).length} / ${live.length}</span></button>
       <button type="button" data-go="alerts">Viðvaranir <span>${Object.keys(alerts).length}</span></button>
-      <button type="button" data-go="events">Atburðir <span>${events.filter(e => e.type !== 'aset').length}</span></button>
+      <button type="button" data-go="events">Atburðir <span>${events.filter(e => !HIDDEN_EVENTS.has(e.type)).length}</span></button>
       <button type="button" data-go="aset">Ásetning <span>›</span></button>
       <button type="button" data-go="stats">Ársyfirlit <span>›</span></button>
+      <button type="button" data-fjd>Fjárvís-skrár <span>${fjxPending() || '›'}</span></button>
       <button type="button" data-go="scan">Leit og skönnun <span>›</span></button></div>`;
     $('#dlgBody').querySelectorAll('[data-go]').forEach(b => b.addEventListener('click', () => { dlg.close(); showTab(b.dataset.go); }));
+    $('#dlgBody').querySelector('[data-fjd]').addEventListener('click', fjarvisDialog);
     dlg.onclose = null; dlg.returnValue = ''; dlg.showModal();
   }
 
@@ -1523,6 +1527,7 @@
       const born = births.filter(b => (b.damNum === e.num) && new Date(b.date + 'T23:59') >= new Date(f.ts)); return born.length && born.reduce((s, b) => s + b.lambs.length, 0) < Number(f.value); });
     const lastBk = store.get('lastBackup', 0), bkDays = lastBk ? Math.floor((Date.now() - lastBk) / 864e5) : null;
     const bkDue = mode === 'cloud' && events.length + births.length + matings.length > 0 && (bkDays == null || bkDays >= 30);
+    const fjN = fjxPending();
     const todos = [
       [mode === 'cloud' ? failedOps() : [], 'Skráningar sem komust ekki í grunninn', 'bad', 'syncfail'],
       [watch, 'Fylgjast með gangi aftur', 'warn', 'watch'],
@@ -1532,6 +1537,8 @@
       [noTag, 'Án örmerkis', 'none', 'notag'],
       // Áminning um afrit: ef skráningar eru til og ekkert afrit hefur verið tekið í þessu tæki síðustu 30 daga
       [bkDue ? [1] : [], 'Taka afrit af skráningunum', 'none', 'backup', bkDays == null ? 'aldrei tekið' : `fyrir ${bkDays} dögum`],
+      // Skráningar sem eru ekki enn komnar í skrá fyrir Fjárvís (fang, atburðir, þyngd, örmerki lamba)
+      [fjN ? [1] : [], 'Bíða eftir Fjárvís-skrá', 'none', 'fjx', String(fjN)],
     ].filter(([l]) => l.length);
     const todo = `<div class="hcard"><h3 style="margin-bottom:6px">Næst á dagskrá</h3><div class="todo">${todos.length
       ? todos.map(([l, t, c, k, txt]) => `<button type="button" data-todo="${k}"><span>${t}</span><span class="cnt ${c}">${txt || l.length}</span></button>`).join('')
@@ -1541,7 +1548,7 @@
     const nm = n => label(byNum.get(n)) || n;
     const who = by => by && by !== userEmail ? ` · ${esc(by.split('@')[0])}` : '';
     const feed = [
-      ...events.filter(e => e.type !== 'aset').map(e => ({ ts: e.ts, t: `${typeLabel(e.type)} · ${nm(e.num)} ${e.type === 'fetus' ? FETUS_TEXT(Number(e.value)) : e.value}${e.type === 'weight' ? ' kg' : ''}`, by: e.by })),
+      ...events.filter(e => !HIDDEN_EVENTS.has(e.type)).map(e => ({ ts: e.ts, t: `${typeLabel(e.type)} · ${nm(e.num)} ${e.type === 'fetus' ? FETUS_TEXT(Number(e.value)) : e.value}${e.type === 'weight' ? ' kg' : ''}`, by: e.by })),
       ...matings.map(x => ({ ts: x.ts, t: `Fang · ${nm(x.ewe)} × ${ramLabel(x.ram) || '?'}`, by: x.by })),
       ...births.map(b => ({ ts: b.ts, t: `Burður · ${b.dam} · ${b.lambs.length} ${b.lambs.length === 1 ? 'lamb' : 'lömb'}`, by: b.by })),
     ].sort((a, b) => b.ts - a.ts).slice(0, 5);
@@ -1584,6 +1591,7 @@
     el.querySelectorAll('[data-todo]').forEach(b => b.addEventListener('click', () => {
       if (b.dataset.todo === 'syncfail') return syncDialog();
       if (b.dataset.todo === 'backup') return makeBackup();
+      if (b.dataset.todo === 'fjx') return fjarvisDialog();
       const [t, l, s] = lists[b.dataset.todo]; listDialog(t, l, s); }));
     syncStatus();   // rétt staða samstillingar í hausnum (bíða / tókst ekki að senda / ótengt)
   }
@@ -1830,7 +1838,7 @@
       <label class="fl">Atburður<select name="v" required>${opts(kind)}</select></label>
       ${dateChipsHtml(isoToday())}
       <label class="fl">Athugasemd<input name="note" placeholder="Valfrjálst"></label>
-      <p class="lbl">Sami listi og „Skrá atburð“ í Fjárvís. Mundu að skrá atburðinn líka í Fjárvís.</p>`);
+      <p class="lbl">Sami listi og „Skrá atburð“ í Fjárvís. Atburðurinn fer í Fjárvís-skrána undir Meira, sem þú lest svo inn í Fjárvís.</p>`);
     const body = $('#dlgBody');
     wireDateChips(body);
     body.querySelectorAll('.fjkind [data-k]').forEach(b => b.addEventListener('click', () => {
@@ -2038,7 +2046,7 @@
     const p = (op && op.p) || {}, k = op && op.k;
     const n = p.num || p.aer || p.modir || '';
     const who = n && !String(n).startsWith('aset:') ? (label(byNum.get(n)) || n) : '';
-    const what = k === 'event.add' ? (p.tegund === 'aset' ? 'ásetningarval' : `${typeLabel(p.tegund)}: ${p.gildi}`)
+    const what = k === 'event.add' ? (p.tegund === 'aset' ? 'ásetningarval' : p.tegund === 'fjx' ? 'merking á Fjárvís-skrá' : `${typeLabel(p.tegund)}: ${p.gildi}`)
       : k === 'fang.add' ? `× ${ramLabel(p.hrutur) || '?'} ${fmtIsDate(p.dagsetning)}`
       : k === 'birth.add' ? `${fmtIsDate(p.faedingardagur)} · ${(p.lambs || []).length} lömb`
       : k === 'alerts.set' ? (p.list || []).join(', ') || '(engar)'
@@ -2115,6 +2123,133 @@
       if (!(await saveFile(name, blob))) return;
       store.set('lastBackup', Date.now()); dlg.close(); toast('Afrit vistað: ' + name); refreshUi(true);
     });
+    dlg.onclose = null; dlg.returnValue = '';
+    if (!dlg.open) dlg.showModal();
+  }
+
+  // ---------- Fjárvís-skrár: skráningar á því sniði sem Fjárvís les inn ----------
+  // Fjárvís tekur ekki við skráningum beint frá öðrum forritum, en hver skráningarsíða þar les inn CSV-skrá („Lesa inn csv skrá“).
+  // Hér eru skrárnar búnar til á því sniði: semíkomma á milli reita, dagsetning DD/MM/ÁÁÁÁ og gripur sem valnúmer.
+  // Hver sótt skrá er merkt með földum atburði (tegund „fjx“, gildi = auðkenni línanna í henni) svo sama skráning fari ekki
+  // tvisvar í Fjárvís. Merkingin samstillist milli síma eins og aðrir atburðir og hana má afturkalla.
+  const dmy = iso => `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}`;
+  const isoOf = ts => { const d = new Date(ts); return `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}`; };
+  const isVal = n => /^\d\d-\d\d\d$/.test(n || '');
+  const fjxText = s => String(s || '').replace(/\s*[;\r\n]+\s*/g, ', ').trim();
+  // Gripur eins og Fjárvís þekkir hann: valnúmer, lambanúmer (1–9999) eða örmerki („937 000004676692“)
+  function fjxGripur(num, eid) {
+    if (isVal(num)) return num;
+    const a = byNum.get(num);
+    if (a && a.isLamb && /^\d{1,4}$/.test(num) && Number(num) >= 1) return String(Number(num));
+    const k = normEid(eid || (a && a.eid));
+    return k.length === 15 ? `${k.slice(0, 3)} ${k.slice(3)}` : '';
+  }
+  // Hver tegund: síðan í Fjárvís, haus skrárinnar (ef síðan krefst hans) og línurnar. rows() skilar { out: [{ id, d, line }], skip: { ástæða: fjöldi } }.
+  const FJX = {
+    fang: { title: 'Fang', page: 'Skrá fang', header: '', rows() {
+      const out = [], skip = {}, no = r => { skip[r] = (skip[r] || 0) + 1; };
+      // Nýjasta fang hverrar ær á yfirstandandi tímabili (ær sem gekk aftur: síðasta skráningin gildir)
+      const season = curSeason(), last = new Map();
+      for (const m of matings) {
+        if (seasonOf(m.date) !== season) continue;
+        const p = last.get(m.ewe);
+        if (!p || m.date > p.date || (m.date === p.date && m.ts > p.ts)) last.set(m.ewe, m);
+      }
+      for (const m of last.values()) {
+        const ram = numOf(m.ram);
+        if (m.method === 'saeding') no('sæðing (fer á síðuna Skrá sæðingu)');
+        else if (!isVal(m.ewe)) no('ær án Fjárvís-númers');
+        else if (!isVal(ram)) no('hrútur án Fjárvís-númers');
+        else out.push({ id: m.id, d: m.date, line: `${m.ewe};${ram};${dmy(m.date)}` });
+      }
+      return { out, skip };
+    } },
+    atburdir: { title: 'Atburðir', page: 'Skrá atburð', header: 'gripur;atburdur;dagsetning;athugasemd', rows() {
+      const out = [], skip = {}, no = r => { skip[r] = (skip[r] || 0) + 1; };
+      for (const e of events) {
+        if (e.type !== 'fjev') continue;
+        // Gildið er „33 Slæmar klaufir“ eða „33 Slæmar klaufir – athugasemd“
+        const m = String(e.value).match(/^(\d+)\s+(.*)$/), g = fjxGripur(e.num, e.eid), d = isoOf(e.ts);
+        if (!m) no('atburður án númers');
+        else if (!g) no('gripur án númers');
+        else { const i = m[2].indexOf(' – '); out.push({ id: e.id, d, line: `${g};${m[1]};${dmy(d)};${fjxText(i < 0 ? '' : m[2].slice(i + 3))}` }); }
+      }
+      return { out, skip };
+    } },
+    thungi: { title: 'Þyngd', page: 'Skrá þunga', header: '', rows() {
+      const out = [], skip = {}, no = r => { skip[r] = (skip[r] || 0) + 1; };
+      for (const e of events) {
+        if (e.type !== 'weight') continue;
+        const kg = Number(String(e.value).replace(',', '.')), g = fjxGripur(e.num, e.eid), d = isoOf(e.ts);
+        if (!(kg > 0)) no('þyngd er ekki tala');
+        else if (!g) no('gripur án númers');
+        else out.push({ id: e.id, d, line: `${g};${String(Math.round(kg * 10) / 10).replace('.', ',')};${dmy(d)}` });
+      }
+      return { out, skip };
+    } },
+    ormerki: { title: 'Örmerki lamba', page: 'Innlestur örmerkja (veldu Lömb)', header: '', rows() {
+      const out = [], skip = {}, no = r => { skip[r] = (skip[r] || 0) + 1; };
+      const y = String(new Date().getFullYear());   // lömb ársins; eldri lömb eru orðin gripir með valnúmer
+      for (const b of births) {
+        if (!b.date || b.date.slice(0, 4) !== y) continue;
+        b.lambs.forEach((l, i) => {
+          const k = normEid(l.eid), n = String(l.num || '').trim();
+          if (!k) return;   // lamb án örmerkis: ekkert að lesa inn
+          if (!/^\d{1,4}$/.test(n) || Number(n) < 1) no('lamb án lambanúmers');
+          else if (k.length !== 15) no('örmerki er ekki 15 tölustafir');
+          else out.push({ id: `${b.id}#${i + 1}#${k}`, d: b.date, line: `${Number(n)};${y};${k}` });
+        });
+      }
+      return { out, skip };
+    } },
+  };
+  const fjxParse = e => { try { return JSON.parse(e.value) || {}; } catch { return {}; } };
+  function fjxState(kind) {
+    const { out, skip } = FJX[kind].rows();
+    const marks = events.filter(e => e.type === 'fjx' && e.num === 'fjx:' + kind).sort((a, b) => b.ts - a.ts);
+    const done = new Set();
+    for (const e of marks) for (const id of fjxParse(e).ids || []) done.add(id);
+    const fresh = out.filter(r => !done.has(r.id)).sort((a, b) => a.d.localeCompare(b.d) || a.line.localeCompare(b.line));
+    return { fresh, skip, marks, done: out.length - fresh.length };
+  }
+  const fjxPending = () => Object.keys(FJX).reduce((n, k) => n + fjxState(k).fresh.length, 0);
+  function fjarvisDialog() {
+    const dlg = $('#dlg');
+    $('#dlgTitle').textContent = 'Fjárvís-skrár';
+    $('#dlgOk').textContent = 'Loka';
+    const st = Object.fromEntries(Object.keys(FJX).map(k => [k, fjxState(k)]));
+    const range = l => l[0].d === l[l.length - 1].d ? fmtIsDate(l[0].d) : `${fmtIsDate(l[0].d)} – ${fmtIsDate(l[l.length - 1].d)}`;
+    const nLin = n => `${n} ${n === 1 ? 'lína' : 'línur'}`;
+    $('#dlgBody').innerHTML = `
+      <p class="lbl">Skrár á því sniði sem Fjárvís les inn. Sæktu skrána og hladdu henni upp í Fjárvís: <b>Skráning</b> → síðan sem er nefnd → <b>Lesa inn csv skrá</b>. Fjárvís yfirfer skrána og sýnir villur áður en nokkuð er skráð.</p>
+      ${Object.entries(FJX).map(([k, def]) => {
+        const s = st[k], n = s.fresh.length, last = s.marks[0], lp = last ? fjxParse(last) : null;
+        const sk = Object.entries(s.skip).map(([r, c]) => `${c} × ${r}`).join(' · ');
+        return `<div class="fjx" data-kind="${k}">
+          <div class="hrow"><h3>${def.title}</h3><span class="cnt ${n ? 'warn' : 'none'}">${n ? `${n} ${n === 1 ? 'ný' : 'nýjar'}` : 'ekkert nýtt'}</span></div>
+          <div class="lbl">Í Fjárvís: ${esc(def.page)}${n ? ' · ' + esc(range(s.fresh)) : ''}${s.done ? ` · ${s.done} þegar ${s.done === 1 ? 'farin' : 'farnar'}` : ''}</div>
+          ${sk ? `<div class="lbl">Ekki með: ${esc(sk)}</div>` : ''}
+          ${n ? `<div class="fjxbtns"><button type="button" data-fjx="save">Sækja skrá</button><button type="button" class="secondary" data-fjx="mark">Þegar í Fjárvís</button></div>` : ''}
+          ${last ? `<div class="lbl">Síðast ${lp.file ? 'sótt' : 'merkt'} ${esc(fmtDT(last.ts))} · ${lp.file ? nLin(Number(lp.n) || 0) : `${Number(lp.n) || 0} ${Number(lp.n) === 1 ? 'skráning' : 'skráningar'}`} <button type="button" class="linkbtn" data-fjx="undo">Afturkalla</button></div>` : ''}
+        </div>`; }).join('')}`;
+    const mark = (k, rows, file) => ops.addEvent({ num: 'fjx:' + k, eid: '' }, 'fjx', JSON.stringify({ n: rows.length, file, ids: rows.map(r => r.id) }));
+    $('#dlgBody').querySelectorAll('[data-fjx]').forEach(b => b.addEventListener('click', async () => {
+      const k = b.closest('.fjx').dataset.kind, def = FJX[k], s = st[k], n = s.fresh.length;
+      if (b.dataset.fjx === 'save') {
+        const name = `fjarvis_${k}_${isoToday()}.csv`;
+        const lines = (def.header ? [def.header] : []).concat(s.fresh.map(r => r.line));
+        // Án BOM og án auðrar línu í lokin: Fjárvís les fyrstu línuna sem haus eða fyrsta grip og hafnar allri skránni við eina villu.
+        if (!(await saveFile(name, new Blob([lines.join('\r\n')], { type: 'text/csv;charset=utf-8' })))) return;
+        mark(k, s.fresh, name); toast(`Skrá vistuð: ${name} (${nLin(n)})`);
+      } else if (b.dataset.fjx === 'mark') {
+        if (!confirm(`Merkja ${n} ${n === 1 ? 'skráningu' : 'skráningar'} sem þegar ${n === 1 ? 'skráða' : 'skráðar'} í Fjárvís?\n\n${n === 1 ? 'Hún kemur' : 'Þær koma'} þá ekki í næstu skrá.`)) return;
+        mark(k, s.fresh, '');
+      } else {
+        if (!confirm('Afturkalla síðustu merkingu?\n\nSkráningarnar í henni koma þá aftur í næstu skrá.')) return;
+        ops.delEvent(s.marks[0].id);
+      }
+      refreshUi(true); fjarvisDialog();
+    }));
     dlg.onclose = null; dlg.returnValue = '';
     if (!dlg.open) dlg.showModal();
   }
@@ -2769,7 +2904,7 @@
     $('#alertList').querySelectorAll('li[data-num]').forEach(li => li.addEventListener('click', () => { const a = byNum.get(li.dataset.num); if (a) { show(a, { quiet: true }); showTab('scan'); } }));
   }
   function renderEvents() {
-    const list = events.filter(e => e.type !== 'aset').sort((a, b) => b.ts - a.ts);
+    const list = events.filter(e => !HIDDEN_EVENTS.has(e.type)).sort((a, b) => b.ts - a.ts);
     $('#eventList').innerHTML = list.length
       ? list.map(e => `<li><span>${esc(label(byNum.get(e.num)) || e.num)}<div class="sub">${esc(typeLabel(e.type))}: ${esc(e.value)}${e.by && e.by !== userEmail ? ' · ' + esc(e.by.split('@')[0]) : ''}</div></span>
           <span class="sub">${fmtDT(e.ts)} <button type="button" class="secondary" data-del="${esc(e.id)}">Eyða</button></span></li>`).join('')
@@ -2782,7 +2917,7 @@
   on('#exportEvents', 'click', () => {
     const q = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
     const lines = ['Tími;Fjárvísnúmer;Nafn;EID;Tegund;Gildi;Skráð af'];
-    for (const e of events.slice().sort((a, b) => a.ts - b.ts)) {
+    for (const e of events.filter(e => e.type !== 'fjx').sort((a, b) => a.ts - b.ts)) {
       const a = byNum.get(e.num) || {};
       lines.push([`${fmtDate(e.ts)} ${fmtTime(e.ts)}`, e.num, a.name, e.eid, typeLabel(e.type), e.value, e.by || ''].map(q).join(';'));
     }
