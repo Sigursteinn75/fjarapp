@@ -5,7 +5,7 @@
 
   // ---------- Stillingar ----------
   // Publishable-lykillinn er opinber að eðlisfari; öryggisreglur (RLS) í gagnagrunninum verja gögnin.
-  const SB_URL = 'https://qcvqtqwywtourelrkjgz.supabase.co';
+  const SB_URL = 'https://fjarapp.gagnahaf.is';   // þjónn Gagnahafs (áður Supabase)
   const SB_KEY = 'sb_publishable_k8LPuvdb6fYFH2FutsmWIQ_eCH9coRC';
 
   // ---------- Geymsla í tækinu ----------

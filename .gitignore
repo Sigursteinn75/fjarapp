@@ -19,6 +19,7 @@
 !/lib/
 /lib/*
 !/lib/supabase.js
+!/lib/gagnahaf-client.js
 
 # Uppsetning gagnagrunnsins (aðeins töflur og reglur – engin gögn um hjörðina)
 !/supabase/
