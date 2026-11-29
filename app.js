@@ -20,7 +20,7 @@
   // ---------- Hjálparföll ----------
   const $ = s => document.querySelector(s);
   const on = (s, ev, fn) => { const el = document.querySelector(s); if (el) el.addEventListener(ev, fn); else console.warn('Vantar ' + s); };
-  const APP_VERSION = '2026-11-28ar';
+  const APP_VERSION = '2026-11-28as';
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const p2 = n => String(n).padStart(2, '0');
   const fmtTime = ts => { const d = new Date(ts); return `${p2(d.getHours())}:${p2(d.getMinutes())}`; };
@@ -62,10 +62,14 @@
   }
   const OTHER_FARM = 'Annað bú';   // forfeður frá öðrum búum / sæðingastöðvum (úr ættartrjám Fjárvís)
   const NOT_DEAD = ['Lifandi', 'Lamb', 'Sæðingarhrútur', OTHER_FARM];
+  // Aldur fjár er talinn í vetrum, ekki árum (n = ár − fæðingarár): 0 = á fyrsta vetri, 1 = veturgömul/veturgamall, annars „n vetra“.
+  const vetra = (n, sex) => n <= 0 ? 'á fyrsta vetri'
+    : n === 1 ? (sex === 'Ær' ? 'veturgömul' : sex === 'Hrútur' || sex === 'Sauður' ? 'veturgamall' : 'veturgamalt')
+    : `${n} vetra`;
   const age = a => a.isLamb && a.birth
     ? (d => `${d} ${d === 1 ? 'dags' : 'daga'} (f. ${fmtIsDate(a.birth)})`)(Math.max(0, Math.round((Date.now() - new Date(a.birth + 'T12:00')) / 864e5)))
-    : a.year && a.died ? `${Number(a.died.slice(0, 4)) - Number(a.year)} vetra við dauða (f. ${a.year})`
-    : a.year ? `${new Date().getFullYear() - Number(a.year)} ára (f. ${a.year})` : '';
+    : a.year && a.died ? `${vetra(Number(a.died.slice(0, 4)) - Number(a.year), a.sex)} við dauða (f. ${a.year})`
+    : a.year ? `${vetra(new Date().getFullYear() - Number(a.year), a.sex)} (f. ${a.year})` : '';
   const debounce = (fn, ms) => { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; };
   // Villuvörn: villa í einum skjá (t.d. vegna óvæntrar gagnalínu) má ekki stöðva appið. Hún er sýnd efst svo hægt sé að segja frá henni.
   function reportError(where, err) {
@@ -924,7 +928,7 @@
       return `${head}<li class="asetrow${r.rec ? ' on' : ''}${r.cull ? ' culled' : ''}" data-num="${esc(a.num)}">
         <div class="asettop">
           <span class="asetrank">${r.rank}</span>
-          <span class="asetname"><button type="button" class="plink" data-num="${esc(a.num)}">${esc(label(a))} ›</button><small>${r.age} vetra${a.sire ? ' · ' + esc(numOf(a.sire)) : ''}</small></span>
+          <span class="asetname"><button type="button" class="plink" data-num="${esc(a.num)}">${esc(label(a))} ›</button><small>${vetra(r.age, a.sex)}${a.sire ? ' · ' + esc(numOf(a.sire)) : ''}</small></span>
           <span class="gchip" style="background:${binColor(r.bin)};color:#fff">${r.bin === 'x' && !r.full ? 'x/?' : esc(binLabel(r.bin)) + (r.full || r.bin === 'empty' ? '' : '?')}</span>
           <span class="asetscore ${r.score >= 65 ? 'b0' : r.score >= 55 ? 'b1' : r.score >= 45 ? 'b2' : 'b3'}" title="Förgunareinkunn – hærri = frekar farga">${r.score}</span>
           <button type="button" class="asetpick cullpick${r.cull ? ' on' : ''}" data-cull="${esc(a.num)}" aria-label="${r.cull ? 'Breyta förgun' : 'Merkja til förgunar'}">${r.cull ? '✕' : '−'}</button>
@@ -1362,7 +1366,7 @@
       el.querySelectorAll('[data-endyear]').forEach(b => b.addEventListener('click', () => {
         const y = Number(b.dataset.endyear);
         const l = gone.filter(g => g.y === y).sort((p, q) => q.a.died.localeCompare(p.a.died));
-        listDialog(`Ær sem féllu frá ${y} (${l.length})`, l.map(g => g.a), a => `${esc(a.afdrif)} ${esc(fmtIsDate(a.died))} · ${Number(a.died.slice(0, 4)) - Number(a.year)} vetra`);
+        listDialog(`Ær sem féllu frá ${y} (${l.length})`, l.map(g => g.a), a => `${esc(a.afdrif)} ${esc(fmtIsDate(a.died))} · ${vetra(Number(a.died.slice(0, 4)) - Number(a.year), a.sex)}`);
       }));
       const cullSub = a => { const e = cullBy.get(a.num); return e ? `${esc(e.value)} · ${esc(fmtDate(e.ts))}${a.status !== 'Lifandi' ? ' · ' + esc((a.afdrif || a.status).toLowerCase()) : ''}` : ''; };
       el.querySelectorAll('[data-cullreason]').forEach(b => b.addEventListener('click', () => {
@@ -1697,7 +1701,7 @@
       ${fetusBar}
       ${cullInfo}
       ${al.length ? `<div class="alertbar">${al.map(t => `<div>⚠ ${esc(t)}</div>`).join('')}</div>` : ''}
-      ${dead ? `<div class="notice bad"><strong>${esc(a.afdrif || a.status)}</strong>${a.died ? ` ${esc(fmtIsDate(a.died))}${a.year ? ` (${Number(a.died.slice(0, 4)) - Number(a.year)} vetra)` : ''}` : ''}${a.note ? ' – ' + esc(a.note) : ''}</div>` : ''}
+      ${dead ? `<div class="notice bad"><strong>${esc(a.afdrif || a.status)}</strong>${a.died ? ` ${esc(fmtIsDate(a.died))}${a.year ? ` (${vetra(Number(a.died.slice(0, 4)) - Number(a.year), a.sex)})` : ''}` : ''}${a.note ? ' – ' + esc(a.note) : ''}</div>` : ''}
       ${a.status === 'Sæðingarhrútur' ? `<div class="notice">Sæðingarhrútur úr hrútaskrá · ${esc(a.horns || '')} · ${esc(a.note || '')}</div>` : ''}
       ${a.status === OTHER_FARM ? `<div class="notice">Forfaðir af öðru búi${a.farm ? ': ' + esc(a.farm) : ''} (úr ættartré Fjárvís)</div>` : ''}
       ${a.isLamb ? `<div class="notice">Lamb skráð í appinu – fætt ${esc(fmtIsDate(a.birth))}${a.lambNote ? ' · ' + esc(a.lambNote) : ''}</div>` : ''}
