@@ -20,7 +20,7 @@
   // ---------- Hjálparföll ----------
   const $ = s => document.querySelector(s);
   const on = (s, ev, fn) => { const el = document.querySelector(s); if (el) el.addEventListener(ev, fn); else console.warn('Vantar ' + s); };
-  const APP_VERSION = '2026-11-28at';
+  const APP_VERSION = '2026-11-30a';
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const p2 = n => String(n).padStart(2, '0');
   const fmtTime = ts => { const d = new Date(ts); return `${p2(d.getHours())}:${p2(d.getMinutes())}`; };
@@ -1394,6 +1394,72 @@
     s.wire(el);
   }
 
+  // ---------- Kynbótaframför: meðalkynbótamat ásettra gripa eftir fæðingarári, síðustu 10 árgangar ----------
+  // Lesið úr kynbótamati búsins (BL.farm, nýjasta mat úr Fjárvís). Fæðingarár = fyrstu tveir stafir valnúmers.
+  const TREND_TRAITS = [['heild', 'Heildareinkunn', 'var(--accent)'], ['skrokk', 'Skrokkgæði', '#ef9f27'], ['frjosemi', 'Frjósemi', '#9b7bc4'], ['mjolk', 'Mjólkurlagni', '#378add']];
+  function breedTrend() {
+    const by = new Map();
+    for (const r of BL.farm.values()) {
+      const m = /^(\d\d)-\d{3}$/.exec(r.num || ''); if (!m || r.heild == null) continue;
+      const y = Number(m[1]) + (Number(m[1]) > 50 ? 1900 : 2000);
+      if (!by.has(y)) by.set(y, []); by.get(y).push(r);
+    }
+    const ys = [...by.keys()].filter(y => by.get(y).length >= 3).sort((a, b) => a - b);
+    if (ys.length < 2) return null;
+    const last = ys[ys.length - 1];
+    return ys.filter(y => y > last - 10).map(y => { const l = by.get(y), o = { y, n: l.length };
+      for (const [k] of TREND_TRAITS) { const v = l.filter(r => r[k] != null).map(r => Number(r[k])).filter(Number.isFinite);
+        o[k] = v.length ? v.reduce((s, x) => s + x, 0) / v.length : null; }
+      return o; });
+  }
+  function trendCard() {
+    const rows = breedTrend(); if (!rows) return { html: '', wire: () => {} };
+    const f1 = v => v == null ? '–' : v.toFixed(1).replace('.', ',');
+    let on = store.get('trendTraits', TREND_TRAITS.map(t => t[0])).filter(k => TREND_TRAITS.some(t => t[0] === k));
+    if (!on.length) on = ['heild'];
+    let sel = rows.length - 1;   // valinn árgangur (sjálfgefið nýjastur)
+    const W = 320, H = 170, L = 26, R = 16, T = 8, B = 20;
+    const inner = () => {
+      const tr = TREND_TRAITS.filter(t => on.includes(t[0]));
+      const vals = [100, ...rows.flatMap(o => tr.map(t => o[t[0]]).filter(v => v != null))];
+      const step = Math.max(...vals) - Math.min(...vals) > 24 ? 10 : 5;
+      const lo = Math.floor((Math.min(...vals) - 1) / step) * step, hi = Math.ceil((Math.max(...vals) + 1) / step) * step;
+      const x = i => L + i * (W - L - R) / Math.max(1, rows.length - 1);
+      const y = v => T + (hi - v) / (hi - lo) * (H - T - B);
+      let g = '';
+      for (let v = lo; v <= hi; v += step) g += `<line class="${v === 100 ? 'base' : 'grid'}" x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}"/><text x="${L - 4}" y="${y(v) + 3.5}" text-anchor="end">${v}</text>`;
+      rows.forEach((o, i) => { if ((rows.length - 1 - i) % 2 === 0) g += `<text x="${x(i)}" y="${H - 5}" text-anchor="middle">${o.y}</text>`; });
+      g += `<line class="sel" x1="${x(sel)}" x2="${x(sel)}" y1="${T}" y2="${H - B}"/>`;
+      for (const [k, , c] of tr) {
+        const pts = rows.map((o, i) => o[k] == null ? null : [x(i), y(o[k])]).filter(Boolean);
+        g += `<polyline points="${pts.map(p => p.join(',')).join(' ')}" style="fill:none;stroke:${c};stroke-width:${k === 'heild' ? 3 : 2};stroke-linejoin:round;stroke-linecap:round"/>`;
+        g += rows.map((o, i) => o[k] == null ? '' : `<circle cx="${x(i)}" cy="${y(o[k])}" r="${i === sel ? 4 : 2.2}" style="fill:${c}"/>`).join('');
+      }
+      g += rows.map((o, i) => `<rect data-ti="${i}" x="${x(i) - (W - L - R) / Math.max(1, rows.length - 1) / 2}" y="0" width="${(W - L - R) / Math.max(1, rows.length - 1)}" height="${H}" fill="transparent"/>`).join('');
+      const o = rows[sel], first = rows[0], lastR = rows[rows.length - 1];
+      const d = lastR.heild - first.heild;
+      return `<div class="hrow"><h3>Kynbótaframför</h3><span class="cnt ${d >= 0 ? 'ok' : 'bad'}">${d >= 0 ? '+' : ''}${f1(d)} stig frá ${first.y}</span></div>
+        <div class="lbl" style="margin-top:4px">Meðalkynbótamat eftir fæðingarári · ýttu á ár til að sjá tölurnar</div>
+        <svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Meðalkynbótamat eftir fæðingarári ${first.y}–${lastR.y}">${g}</svg>
+        <div class="hrow trsel"><strong>Árgangur ${o.y}</strong><span class="lbl">${o.n} ${o.n % 10 === 1 && o.n % 100 !== 11 ? 'gripur' : 'gripir'}</span></div>
+        <div class="trchips">${TREND_TRAITS.map(([k, t, c]) => `<button type="button" data-tk="${k}" class="${on.includes(k) ? '' : 'off'}"><i style="background:${c};color:${c}"></i>${t} <b>${f1(o[k])}</b></button>`).join('')}</div>
+        <p class="lbl" style="margin:8px 0 0">Gripir sem settir voru á (lifandi og dauðir), nýjasta kynbótamat úr Fjárvís. 100 = meðaltal viðmiðunarhóps. Ýttu á eiginleika til að fela eða sýna línuna.</p>`;
+    };
+    const wire = root => {
+      const card = root.querySelector('#trendCard'); if (!card) return;
+      const redraw = () => { card.innerHTML = inner(); bind(); };
+      const bind = () => {
+        card.querySelectorAll('[data-ti]').forEach(r => r.addEventListener('click', () => { sel = Number(r.dataset.ti); redraw(); }));
+        card.querySelectorAll('[data-tk]').forEach(b => b.addEventListener('click', () => {
+          const k = b.dataset.tk; on = on.includes(k) ? on.filter(x => x !== k) : [...on, k];
+          if (!on.length) on = [k];   // a.m.k. ein lína
+          store.set('trendTraits', on); redraw(); }));
+      };
+      bind();
+    };
+    return { html: `<div class="hcard trend" id="trendCard">${inner()}</div>`, wire };
+  }
+
   function renderHome() {
     const el = $('#home'); if (!el) return;
     const now = new Date(), m = now.getMonth();
@@ -1503,6 +1569,9 @@
         ${ungen.length ? `<button type="button" data-rp="ungen"><span>Ógreindar eða hálfgreindar ær</span><span class="cnt none">${ungen.length}</span></button>` : ''}
       </div></div>` : '';
 
+    // Kynbótaframför: línurit síðustu 10 árganga
+    const trend = trendCard();
+
     // Ársyfirlit: aðeins lykiltölur hér, spjöldin sjálf eru á skjánum „Ársyfirlit“
     const ys = yearStats();
     const statsCard = `<div class="hcard"><div class="hrow"><h3>Ársyfirlit</h3><button type="button" class="linkbtn" data-go="stats">Opna allt ›</button></div>
@@ -1562,7 +1631,8 @@
         <div class="counts"><button type="button" class="hbtn" data-herd="all"><div class="big">${live.length}</div><div class="sub2">lifandi gripir ›</div></button>
           <div class="mini"><button type="button" class="hbtn" data-herd="ewes"><b>${ewes.length}</b><span class="sub2">ær</span></button><button type="button" class="hbtn" data-herd="rams"><b>${rams.length}</b><span class="sub2">hrútar</span></button>${lambsYear ? `<button type="button" class="hbtn" data-herd="born"><b>${lambsYear}</b><span class="sub2">fædd ${now.getFullYear()}</span></button>` : ''}${others ? `<button type="button" class="hbtn" data-herd="other"><b>${others}</b><span class="sub2">annað</span></button>` : ''}</div></div>
       </div>
-      <div class="hgrid">${season}${riða}${riduPlan}${asetCard}${tiles}${todo}${statsCard}${feedHtml}</div>`;
+      <div class="hgrid">${season}${trend.html}${riða}${riduPlan}${asetCard}${tiles}${todo}${statsCard}${feedHtml}</div>`;
+    trend.wire(el);
     const binTxt = a => { const r = rc.get(a.num); return r ? RIDU_BINS.find(b => b[0] === r.bin)[1] + (r.full ? '' : ' (ófullgreind)') : ''; };
     const blTxt = a => { const b = blupOf(a); return b && b.heild != null ? `kynbótamat ${fmtB(b.heild)}` : 'ekkert kynbótamat'; };
     el.querySelectorAll('[data-rp]').forEach(b => b.addEventListener('click', () => {
