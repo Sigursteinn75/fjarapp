@@ -653,3 +653,26 @@ button { color: var(--accent-ink); }
 .ramtags { display: inline-flex; align-items: center; gap: 5px; flex: none; }
 .statnav { scrollbar-width: none; }
 .statnav::-webkit-scrollbar { display: none; }
+
+/* Fjárvís-skrár (gluggi undir Meira): ein blokk á hverja tegund skrár */
+.fjx { border-top: 1px solid var(--line); padding-top: 10px; display: grid; gap: 4px; }
+.fjx .hrow { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.fjx h3 { font-size: 16px; margin: 0; }
+.fjxbtns { display: flex; gap: 8px; margin: 6px 0 2px; }
+.fjxbtns button { flex: 1; min-height: 44px; }
+.fjx .linkbtn { padding: 8px 0 8px 10px; }
+
+/* Kynbótaframför (línurit á forsíðu) */
+.trend svg { display: block; width: 100%; height: auto; margin-top: 8px; -webkit-tap-highlight-color: transparent; }
+.trend svg text { font-size: 10px; fill: var(--muted); font-variant-numeric: tabular-nums; }
+.trend svg .grid { stroke: var(--line); stroke-width: 1; }
+.trend svg .base { stroke: var(--muted); stroke-width: 1; stroke-dasharray: 3 3; opacity: .7; }
+.trend svg .sel { stroke: var(--muted); stroke-width: 1; opacity: .45; }
+.trend svg rect { cursor: pointer; }
+.trend .trsel { margin-top: 6px; }
+.trchips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.trchips button { min-height: 0; display: inline-flex; align-items: center; gap: 5px; padding: 6px 10px; font-size: 13px; background: var(--surface); color: var(--ink); border: 1px solid var(--line); border-radius: 999px; box-shadow: none; }
+.trchips button i { width: 10px; height: 10px; border-radius: 50%; flex: none; }
+.trchips button b { font-variant-numeric: tabular-nums; }
+.trchips button.off { color: var(--muted); }
+.trchips button.off i { background: transparent !important; border: 1.5px solid currentColor; }
