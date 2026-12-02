@@ -676,3 +676,9 @@ button { color: var(--accent-ink); }
 .trchips button b { font-variant-numeric: tabular-nums; }
 .trchips button.off { color: var(--muted); }
 .trchips button.off i { background: transparent !important; border: 1.5px solid currentColor; }
+
+/* KindEr: hjarta við besta val í hrútavalinu */
+.heart { color: #d6336c; font-weight: 700; }
+.ramhead .heart { margin-right: 5px; font-size: 1.05em; }
+.ramsort .on .heart { color: inherit; }
+.ramopt.match { border-color: color-mix(in srgb, #d6336c 45%, var(--line)); }

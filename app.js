@@ -20,7 +20,7 @@
   // ---------- Hjálparföll ----------
   const $ = s => document.querySelector(s);
   const on = (s, ev, fn) => { const el = document.querySelector(s); if (el) el.addEventListener(ev, fn); else console.warn('Vantar ' + s); };
-  const APP_VERSION = '2026-11-30a';
+  const APP_VERSION = '2026-12-02a';
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const p2 = n => String(n).padStart(2, '0');
   const fmtTime = ts => { const d = new Date(ts); return `${p2(d.getHours())}:${p2(d.getMinutes())}`; };
@@ -2566,10 +2566,10 @@
   const fangDlg = (() => {
     let scanFn = null;   // sett meðan glugginn er opinn: hrútur sem er skannaður með stafnum er valinn í listanum
     // Hver hrútur er þétt lína (nafn, arfgerð og lykiltölur); nánari upplýsingar og mynd (.ramx) sjást aðeins á þeim sem er valinn.
-    const ramBtn = ({ r, o, k, F, rb, ex, sc }) => `
-          <button type="button" class="ramopt${k.length || F >= 0.0625 ? ' kin' : ''}" data-ram="${esc(r.num)}" data-grp="${esc(r.horns || '')}"
+    const ramBtn = ({ r, o, k, F, rb, ex, sc, match }) => `
+          <button type="button" class="ramopt${k.length || F >= 0.0625 ? ' kin' : ''}${match ? ' match' : ''}" data-ram="${esc(r.num)}" data-grp="${esc(r.horns || '')}"
             data-s-best="${sc}" data-s-rida="${o.score * 1000 + (ex ?? 0)}" data-s-blup="${ex ?? -1}" data-s-f="${-F}">
-            <span class="ramhead"><strong>${esc(label(r))}</strong><span class="ramtags">
+            <span class="ramhead"><strong>${match ? '<span class="heart" title="KindEr: besta val fyrir þessa á" aria-label="Besta val">♥</span>' : ''}${esc(label(r))}</strong><span class="ramtags">
               ${ex != null ? `<span class="kpi ${blCls(ex)}" title="Vænt kynbótamat lambs = meðaltal ærinnar og hrútsins"><small>Lamb</small><b>${fmtB(ex)}</b></span>` : ''}
               <span class="gchip ${genoInfo(r.geno).cls}">${esc(r.geno || '–')}</span></span></span>
             <span class="ramkpi">
@@ -2594,7 +2594,9 @@
         const ex = rH != null ? (eH != null ? (eH + rH) / 2 : rH) : null;
         const sc = Math.round(((ex ?? 95) + o.pR / 10 + o.pRR / 20 + o.pT / 30 - F * 100 - (k.length || F >= 0.125 ? 1000 : 0)) * 10) / 10;
         return { r, o, k, F, rb, ex: eH != null ? ex : null, sc }; })
-      .sort((a, b) => b.sc - a.sc); };
+      .sort((a, b) => b.sc - a.sc)
+      // KindEr: hjarta við besta valið í listanum – þó ekki ef jafnvel sá efsti er of skyldur ánni
+      .map((x, i) => ({ ...x, match: i === 0 && !x.k.length && x.F < 0.125 })); };
     // edit = fangskráning sem á að leiðrétta (þá kemur vistun í stað hennar og hægt er að eyða henni); annars ný skráning
     async function open(ewe, edit = null) {
       const kin = makeKin();
@@ -2621,7 +2623,7 @@
         <div class="segctl methodchips">${Object.entries(METHODS).map(([k, v]) => `<button type="button" data-m="${k}">${v}</button>`).join('')}</div>
         <input type="hidden" name="method" value="natturulegt"></div>
         <div class="field"><div class="fl ramhdr"><span id="ramSrcName">Hrútar á búinu</span><small>${eb && eb.heild != null ? `Ærin: kynbótamat ${fmtB(eb.heild)}` : 'Ærin: ekkert kynbótamat'}${eweF ? ` · skyldleikarækt ${fTxt(eweF)}` : ''}</small></div>
-        <div class="segctl ramsort">${[['best', 'Besta val'], ['blup', 'Kynbótamat'], ['rida', 'Riða'], ['f', 'Minnst skyld']].map(([k, t], i) => `<button type="button" data-sort="${k}" class="${i ? '' : 'on'}">${t}</button>`).join('')}</div>
+        <div class="segctl ramsort">${[['best', 'KindEr <span class="heart">♥</span>'], ['blup', 'Kynbótamat'], ['rida', 'Riða'], ['f', 'Minnst skyld']].map(([k, t], i) => `<button type="button" data-sort="${k}" class="${i ? '' : 'on'}">${t}</button>`).join('')}</div>
         <p class="scanmsg" id="fangScan" aria-live="polite">${btOn() ? 'Stafurinn er tengdur – skannaðu hrútinn til að velja hann.' : ''}</p>
         <div class="ramlist" data-list="own">${rams.map(ramBtn).join('') || '<p class="hint">Engir hrútar á lífi í gögnunum.</p>'}</div>
         ${ai.length ? `<div class="ramlist" data-list="ai" hidden>
