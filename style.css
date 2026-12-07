@@ -682,3 +682,14 @@ button { color: var(--accent-ink); }
 .ramhead .heart { margin-right: 5px; font-size: 1.05em; }
 .ramsort .on .heart { color: inherit; }
 .ramopt.match { border-color: color-mix(in srgb, #d6336c 45%, var(--line)); }
+
+/* Hópfang */
+.groupbar { background: var(--info-soft); border-radius: 12px; padding: 10px; margin-bottom: 12px; display: grid; gap: 8px; }
+.groupbar.bad { background: var(--bad-soft); }
+.groupbar .saved { color: var(--ok-ink, var(--ok)); font-weight: 700; }
+.gwarn { color: var(--bad); font-weight: 600; }
+.grouppanel { background: var(--info-soft); border-radius: 12px; padding: 10px; margin-bottom: 12px; display: grid; gap: 8px; }
+.grouppanel input { width: 100%; }
+.grouppanel .list { margin: 0; }
+.grouppanel .list li { gap: 8px; }
+.grouppanel .list li > button { flex: none; padding: 8px 12px; white-space: nowrap; }

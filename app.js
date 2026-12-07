@@ -20,7 +20,7 @@
   // ---------- Hjálparföll ----------
   const $ = s => document.querySelector(s);
   const on = (s, ev, fn) => { const el = document.querySelector(s); if (el) el.addEventListener(ev, fn); else console.warn('Vantar ' + s); };
-  const APP_VERSION = '2026-12-02a';
+  const APP_VERSION = '2026-12-07a';
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const p2 = n => String(n).padStart(2, '0');
   const fmtTime = ts => { const d = new Date(ts); return `${p2(d.getHours())}:${p2(d.getMinutes())}`; };
@@ -1588,7 +1588,7 @@
     </div>`;
 
     // Næst á dagskrá
-    const watch = mated.filter(e => { const d = daysSince(lastM.get(e.num).date); return d >= 14 && d <= 21; });
+    const watch = mated.filter(e => { const m = lastM.get(e.num), d = daysSince(m.date); return m.method !== 'hopur' && d >= 14 && d <= 21; });   // í hópfangi er hrúturinn hjá henni
     const kin = seasonMatings.filter(x => x.ram && byNum.has(numOf(x.ram)) && byNum.get(x.ewe) && kinship(byNum.get(x.ewe), numOf(x.ram)).length);
     const noTag = live.filter(a => !a.eid);
     const toCull = live.filter(a => lastCull(a.num));
@@ -1704,6 +1704,14 @@
     const fetusBar = isEwe && fetusMode ? `<div class="fetusbar"><div class="label">Fósturtalning – ýttu á fjölda</div>
         <div class="fetusbtns">${[0, 1, 2, 3, 4].map(n => `<button type="button" data-fetus="${n}" class="${lfN === n && lf && Date.now() - lf.ts < 864e5 ? 'on' : ''}">${n === 0 ? 'Geld' : n}</button>`).join('')}</div>
         ${lf && Date.now() - lf.ts < 864e5 ? `<div class="saved">✓ Skráð: ${esc(FETUS_TEXT(lfN))} kl. ${fmtTime(lf.ts)}</div>` : ''}</div>` : '';
+    const groupBar = isEwe && group ? (() => {
+      const r = esc(ramLabel(group.ram)), gl = groupLast && groupLast.num === a.num ? groupLast : null, here = inGroup(a.num);
+      const st = here
+        ? `<div class="saved">✓ Í hópnum${gl && gl.id ? ' – skráð núna' : ''}</div>${gl && gl.id ? '<button type="button" class="linkbtn" data-act="groupundo">Afturkalla</button>' : ''}`
+        : gl && gl.kin
+          ? `<div class="gwarn">⚠ Skyld ${r}: ${esc(gl.kin.join(' · '))}. Ekki skráð – taktu hana úr hópnum.</div><button type="button" class="secondary" data-act="groupadd">Skrá samt í hópinn</button>`
+          : `<button type="button" data-act="groupadd">Skrá í hópinn</button>`;
+      return `<div class="groupbar${gl && gl.kin && !here ? ' bad' : ''}"><div class="label">Hópfang: ${r} frá ${esc(shortDate(group.date))} · ${groupCount()} ær</div>${st}</div>`; })() : '';
     const fetusInfo = lf ? `<div class="fanginfo fetusinfo">
         <div><strong>Fósturtalning ${esc(fmtDate(lf.ts))}:</strong> ${esc(FETUS_TEXT(lfN))}</div>
         ${birthsSinceFetus.length && lambsBorn < lfN ? `<div class="watch">⚠ ${lambsBorn} af ${lfN} lömbum skráð – vantar lamb?</div>` : ''}
@@ -1767,15 +1775,20 @@
     const lmDays = lm ? daysSince(lm.date) : 0;
     const ramEwes = a.sex === 'Hrútur' ? live.filter(e => e.sex === 'Ær' && numOf((lastMating(e.num) || {}).ram) === a.num) : [];
     const fangInfo = lm ? `<div class="fanginfo">
-        <div><strong>Fengin ${esc(fmtIsDate(lm.date))}</strong> af ${esc(ramLabel(lm.ram) || '(hrútur ekki skráður)')}${lm.method ? ' · ' + esc(METHODS[lm.method] || lm.method) : ''}</div>
-        <div>Áætlaður burður: <strong>${esc(fmtIsDate(addDays(lm.date, GESTATION)))}</strong> (eftir ${Math.max(0, GESTATION - lmDays)} daga)</div>
-        ${lmDays >= 14 && lmDays <= 21 ? '<div class="watch">Fylgstu með hvort hún gangi aftur (dagur ' + lmDays + ' eftir fang).</div>' : ''}
+        ${lm.method === 'hopur'
+          // Hópfang: dagsetningin er dagurinn sem hrúturinn fór inn, svo burður dreifist yfir eina gangmálslotu þaðan
+          ? `<div><strong>Í hópfangi frá ${esc(fmtIsDate(lm.date))}</strong> með ${esc(ramLabel(lm.ram) || '(hrútur ekki skráður)')}</div>
+             <div>Áætlaður burður: <strong>${esc(shortDate(addDays(lm.date, GESTATION)))} – ${esc(shortDate(addDays(lm.date, GESTATION + GROUP_SPREAD)))}</strong> (eftir ${Math.max(0, GESTATION - lmDays)} daga í fyrsta lagi)</div>`
+          : `<div><strong>Fengin ${esc(fmtIsDate(lm.date))}</strong> af ${esc(ramLabel(lm.ram) || '(hrútur ekki skráður)')}${lm.method ? ' · ' + esc(METHODS[lm.method] || lm.method) : ''}</div>
+             <div>Áætlaður burður: <strong>${esc(fmtIsDate(addDays(lm.date, GESTATION)))}</strong> (eftir ${Math.max(0, GESTATION - lmDays)} daga)</div>
+             ${lmDays >= 14 && lmDays <= 21 ? '<div class="watch">Fylgstu með hvort hún gangi aftur (dagur ' + lmDays + ' eftir fang).</div>' : ''}`}
         ${byNum.get(numOf(lm.ram)) ? `<div class="sub">Líkleg lömb: ${esc(offspringText(offspring(a.geno, byNum.get(numOf(lm.ram)).geno)))}</div>` : ''}
         ${(rb => bl && bl.heild != null && rb && rb.heild != null ? `<div class="sub">Vænt kynbótamat lamba: <strong>${fmtB((bl.heild + rb.heild) / 2)}</strong> (ær ${fmtB(bl.heild)}, hrútur ${fmtB(rb.heild)})</div>` : '')(blupOf(byNum.get(numOf(lm.ram))) || ramBlup(numOf(lm.ram)))}
         <button type="button" class="linkbtn" data-act="fangfix">Leiðrétta eða eyða þessari skráningu</button>
       </div>` : '';
     card.className = 'card';
     card.innerHTML = `
+      ${groupBar}
       ${fetusBar}
       ${cullInfo}
       ${al.length ? `<div class="alertbar">${al.map(t => `<div>⚠ ${esc(t)}</div>`).join('')}</div>` : ''}
@@ -1860,6 +1873,7 @@
     if (!a) { show(null, { eid: raw.trim() }); return; }
     const repeat = !ops.scan(a.num);
     updateBadge();
+    if (group && a.sex === 'Ær' && a.status === 'Lifandi') groupScan(a);   // hópfang: skönnuð ær fer í hópinn
     show(a, { repeat });
   }
 
@@ -1927,6 +1941,41 @@
   // Nýjasta fósturtalning ærinnar á tímabilinu (sjálfgefið: yfirstandandi tímabil)
   const lastFetus = (num, season = curSeason()) => events.filter(e => e.num === num && e.type === 'fetus' && seasonOf(e.ts) === season).sort((a, b) => b.ts - a.ts)[0];
   let fetusMode = !!store.get('fetusMode', false); // talningarhamur í þessu tæki
+  // ---------- Hópfang: hrútur gengur með hópi áa. Ærnar í hópnum eru skannaðar og fá sama hrút og dagsetningu. ----------
+  // Hópurinn er geymdur í tækinu (eins og talningarhamur); fangið sjálft fer í sameiginlega grunninn eins og annað fang.
+  let group = store.get('groupMating', null);   // { ram: valnúmer hrúts, date: dagurinn sem hann fór inn }
+  let groupLast = null;                          // síðasta skönnun í hópfangi: { num, id } (skráð), { num, kin } (skyld, ekki skráð) eða { num, already }
+  const GROUP_SPREAD = 17;                       // ein gangmálslota: burður getur dreifst yfir svo marga daga
+  const isGroupM = (m, g = group) => g && m.method === 'hopur' && numOf(m.ram) === numOf(g.ram) && m.date === g.date;
+  const inGroup = num => matings.some(m => m.ewe === num && isGroupM(m));
+  const groupCount = () => new Set(matings.filter(m => isGroupM(m)).map(m => m.ewe)).size;
+  const groupKin = a => { const r = byNum.get(numOf(group.ram)); if (!r) return [];
+    const f = makeKin().lambF(a, r); return [...kinship(a, r.num), ...(f >= 0.0625 ? [`skyldleikarækt lambs yrði ${fTxt(f)}`] : [])]; };
+  const groupAdd = a => { const m = { id: uid(), ts: Date.now(), ewe: a.num, ram: group.ram, date: group.date, method: 'hopur', note: '', by: userEmail };
+    ops.addMating(m); return m.id; };
+  function groupScan(a) {   // skönnuð lifandi ær á meðan hópfang er í gangi
+    if (inGroup(a.num)) { groupLast = { num: a.num, already: true }; return; }
+    const kin = groupKin(a);
+    groupLast = kin.length ? { num: a.num, kin } : { num: a.num, id: groupAdd(a) };
+  }
+  async function groupStart() {
+    const rams = live.filter(a => a.sex === 'Hrútur').sort((p, q) => label(p).localeCompare(label(q), 'is'));
+    const p = dialog('Hópfang – hrútur með hópi', `
+      <p class="lbl" style="margin-top:0">Veldu hrútinn og daginn sem hann fór inn til ánna. Skannaðu svo ærnar í hópnum með stafnum – eða veldu þær úr lista á Fang-síðunni ef þú ert ekki með skanna. Hver á fær fang með þessum hrút og þessum degi.</p>
+      <label class="fl">Hrútur<select name="v" required><option value="">– veldu hrút –</option>${rams.map(r => `<option value="${esc(r.num)}">${esc(label(r))} · ${esc(r.geno || '–')}</option>`).join('')}</select></label>
+      ${dateChipsHtml(isoToday())}
+      <p class="lbl">Ær sem er skyld hrútnum er ekki skráð sjálfkrafa – appið varar við henni svo hægt sé að taka hana úr hópnum.</p>`);
+    const body = $('#dlgBody'); wireDateChips(body);
+    const v = await p; if (!v) return;
+    group = { ram: v, date: body.querySelector('[name=date]').value || isoToday() }; groupLast = null;
+    store.set('groupMating', group);
+    renderFang(); toast(`Hópfang hafið: ${ramLabel(v)} – skannaðu eða veldu ærnar`);
+  }
+  function groupEnd() {
+    if (!confirm(`Ljúka hópfangi með ${ramLabel(group.ram)}?\n${groupCount()} ær eru skráðar í hópinn. Skráningarnar haldast.`)) return;
+    group = null; groupLast = null; store.set('groupMating', null); renderFang();
+    if (current) show(current, { quiet: true });
+  }
   const typeLabel = t => TYPES[t] || t;
   // Ástæða förgunar – sami listi og „Skrá ástæðu förgunar“ í Fjárvís. Vistað sem atburður af tegund 'cull'.
   let CULL_REASONS = ['Elli', 'Fóðrunarvandamál', 'Fótavandamál', 'Almenn vanheilsa', 'Kviðslit', 'Bóglos', 'Fellt vegna arfgerðar', 'Annað'];
@@ -2370,6 +2419,8 @@
     if (act === 'birth') return lambDlg.open(a);
     if (act === 'fang') return registerMating(a);
     if (act === 'fangfix') { const lm = lastMating(a.num); return lm ? registerMating(a, lm) : undefined; }
+    if (act === 'groupadd') { if (group && !inGroup(a.num)) groupLast = { num: a.num, id: groupAdd(a) }; return show(a, { quiet: true }); }
+    if (act === 'groupundo') { if (groupLast && groupLast.num === a.num && groupLast.id) { ops.delMating(groupLast.id); groupLast = null; toast('Tekin úr hópnum'); } return show(a, { quiet: true }); }
     if (act === 'fjev') return registerFjEvent(a);
     if (act === 'fetus') {
       const lf = lastFetus(a.num);
@@ -2734,6 +2785,10 @@
     let html = '';
     const tg = $('#fetusToggle');
     if (tg) { tg.classList.toggle('on', fetusMode); tg.textContent = fetusMode ? 'Fósturtalningarhamur: KVEIKT' : 'Fósturtalningarhamur: slökkt'; }
+    const gb = $('#groupBtn');
+    if (gb) { gb.classList.toggle('on', !!group);
+      gb.textContent = group ? `Hópfang í gangi: ${ramLabel(group.ram)} frá ${shortDate(group.date)} · ${groupCount()} ær – ljúka` : 'Hópfang: setja hrút í hóp'; }
+    renderGroupPanel();
     if (fangMode === 'fetus') {
       const counted = ewes.map(e => [e, lastFetus(e.num)]).filter(([, f]) => f);
       const by = { 0: [], 1: [], 2: [], 3: [], 4: [] };
@@ -2772,11 +2827,57 @@
     ul.innerHTML = html;
     ul.querySelectorAll('li[data-num]').forEach(x => x.addEventListener('click', () => { const a = byNum.get(x.dataset.num); if (a) { show(a, { quiet: true }); showTab('scan'); } }));
   }
+  // Hópfang án skanna: leita að á eftir númeri, merki eða nafni og bæta henni í hópinn með einu ýti
+  function renderGroupPanel() {
+    const box = $('#groupPanel'); if (!box) return;
+    if (!group) { box.hidden = true; box.innerHTML = ''; return; }
+    box.hidden = false;
+    if (!box.querySelector('#groupFind')) {
+      box.innerHTML = `<div class="label">Velja ær í hópinn (án skanna)</div>
+        <input id="groupFind" type="search" placeholder="Númer, merki (t.d. 1363) eða nafn" autocomplete="off">
+        <ul id="groupList" class="list"></ul>`;
+      on('#groupFind', 'input', renderGroupList);
+      on('#groupList', 'click', groupListClick);
+    }
+    renderGroupList();
+  }
+  function renderGroupList() {
+    const ul = $('#groupList'); if (!ul || !group) return;
+    const q = $('#groupFind').value.trim(), ql = q.toLowerCase(), isVid = /^\d{4}$/.test(q);
+    const ewes = live.filter(a => a.sex === 'Ær');
+    const hits = q ? ewes.filter(a => a.num.includes(q) || (isVid && vidOf(a.num) === q) || (a.name && a.name.toLowerCase().includes(ql)))
+      : ewes.filter(a => inGroup(a.num));
+    const shown = hits.sort((a, b) => a.num.localeCompare(b.num)).slice(0, 40);
+    ul.innerHTML = shown.map(a => {
+      const inG = inGroup(a.num), kin = inG ? [] : groupKin(a);
+      return `<li data-num="${esc(a.num)}"><span>${esc(label(a))} <span class="gchip ${genoInfo(a.geno).cls}">${esc(a.geno || '–')}</span>
+          <div class="sub">${kin.length ? `<span class="gwarn">⚠ ${esc(kin.join(' · '))}</span>` : esc(age(a))}</div></span>
+        ${inG ? `<button type="button" class="secondary gin" data-g="del">✓ Í hópnum</button>` : `<button type="button" class="gadd" data-g="add">+ Í hóp</button>`}</li>`;
+    }).join('') || `<li class="empty">${q ? 'Engin lifandi ær fannst' : 'Engin ær komin í hópinn – leitaðu hér að ofan eða skannaðu'}</li>`;
+    if (hits.length > shown.length) ul.insertAdjacentHTML('beforeend', `<li class="empty">… og ${hits.length - shown.length} í viðbót – þrengdu leitina</li>`);
+  }
+  function groupListClick(e) {
+    const btn = e.target.closest('button[data-g]'); if (!btn || !group) return;
+    const a = byNum.get(btn.closest('li').dataset.num); if (!a) return;
+    if (btn.dataset.g === 'add') {
+      const kin = groupKin(a);
+      if (kin.length && !confirm(`${label(a)} er skyld hrútnum:\n${kin.join('\n')}\n\nSkrá hana samt í hópinn?`)) return;
+      groupLast = { num: a.num, id: groupAdd(a) };
+      toast(`${label(a)} skráð í hópinn`);
+      const f = $('#groupFind'); f.value = ''; f.focus();   // tilbúið fyrir næstu á
+    } else {
+      if (!confirm(`Taka ${label(a)} úr hópnum? Fangskráningunni með ${ramLabel(group.ram)} verður eytt.`)) return;
+      matings.filter(m => m.ewe === a.num && isGroupM(m)).forEach(m => ops.delMating(m.id));
+      toast('Tekin úr hópnum');
+    }
+    renderFang();
+  }
   let fangMode = 'open';
   on('#fetusToggle', 'click', () => {
     fetusMode = !fetusMode; store.set('fetusMode', fetusMode); renderFang();
     if (fetusMode) alert('Talningarhamur er kveiktur. Þegar ær er skönnuð birtast stórir hnappar 0–4 efst á spjaldinu – eitt ýt skráir fjöldann.');
   });
+  on('#groupBtn', 'click', () => group ? groupEnd() : groupStart());
   document.querySelectorAll('.fangseg').forEach(b => b.addEventListener('click', () => {
     fangMode = b.dataset.fang;
     document.querySelectorAll('.fangseg').forEach(x => x.classList.toggle('active', x === b));
