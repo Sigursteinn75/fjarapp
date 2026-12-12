@@ -20,7 +20,7 @@
   // ---------- Hjálparföll ----------
   const $ = s => document.querySelector(s);
   const on = (s, ev, fn) => { const el = document.querySelector(s); if (el) el.addEventListener(ev, fn); else console.warn('Vantar ' + s); };
-  const APP_VERSION = '2026-12-07a';
+  const APP_VERSION = '2026-12-12a';
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const p2 = n => String(n).padStart(2, '0');
   const fmtTime = ts => { const d = new Date(ts); return `${p2(d.getHours())}:${p2(d.getMinutes())}`; };
@@ -2614,11 +2614,16 @@
   const lastMating = (num, season = curSeason()) => matings.filter(m => m.ewe === num && seasonOf(m.date) === season).sort((a, b) => (b.date + b.ts).localeCompare(a.date + a.ts))[0];
   const ramLabel = r => { const a = byNum.get(numOf(r)); return a ? label(a) : r; };
 
+  // Hornalag hrúts á búinu ("4 Hyrnd", "1 Kollótt" …) í sama flokk og síurnar á sæðingarhrútum nota
+  const hornGrp = h => /hyrn/i.test(h || '') ? 'Hyrndur' : /koll|hnýfl/i.test(h || '') ? 'Kollóttur' : 'Óskráð';
+  const filterLabel = g => ({ Allir: 'Allir', Hyrndur: 'Hyrndir', Kollóttur: 'Kollóttir', Feldhrútur: 'Feld', Forystuhrútur: 'Forystu', Óskráð: 'Horn óskráð' })[g] || g;
+  const filterChips = groups => `<div class="chips aifilter">${['Allir', ...groups].map((g, i) => `<button type="button" data-f="${g}" class="${i ? '' : 'on'}">${filterLabel(g)}</button>`).join('')}</div>`;
+
   const fangDlg = (() => {
     let scanFn = null;   // sett meðan glugginn er opinn: hrútur sem er skannaður með stafnum er valinn í listanum
     // Hver hrútur er þétt lína (nafn, arfgerð og lykiltölur); nánari upplýsingar og mynd (.ramx) sjást aðeins á þeim sem er valinn.
     const ramBtn = ({ r, o, k, F, rb, ex, sc, match }) => `
-          <button type="button" class="ramopt${k.length || F >= 0.0625 ? ' kin' : ''}${match ? ' match' : ''}" data-ram="${esc(r.num)}" data-grp="${esc(r.horns || '')}"
+          <button type="button" class="ramopt${k.length || F >= 0.0625 ? ' kin' : ''}${match ? ' match' : ''}" data-ram="${esc(r.num)}" data-grp="${esc(r.status === 'Sæðingarhrútur' ? r.horns || '' : hornGrp(r.horns))}"
             data-s-best="${sc}" data-s-rida="${o.score * 1000 + (ex ?? 0)}" data-s-blup="${ex ?? -1}" data-s-f="${-F}">
             <span class="ramhead"><strong>${match ? '<span class="heart" title="KindEr: besta val fyrir þessa á" aria-label="Besta val">♥</span>' : ''}${esc(label(r))}</strong><span class="ramtags">
               ${ex != null ? `<span class="kpi ${blCls(ex)}" title="Vænt kynbótamat lambs = meðaltal ærinnar og hrútsins"><small>Lamb</small><b>${fmtB(ex)}</b></span>` : ''}
@@ -2676,9 +2681,9 @@
         <div class="field"><div class="fl ramhdr"><span id="ramSrcName">Hrútar á búinu</span><small>${eb && eb.heild != null ? `Ærin: kynbótamat ${fmtB(eb.heild)}` : 'Ærin: ekkert kynbótamat'}${eweF ? ` · skyldleikarækt ${fTxt(eweF)}` : ''}</small></div>
         <div class="segctl ramsort">${[['best', 'KindEr <span class="heart">♥</span>'], ['blup', 'Kynbótamat'], ['rida', 'Riða'], ['f', 'Minnst skyld']].map(([k, t], i) => `<button type="button" data-sort="${k}" class="${i ? '' : 'on'}">${t}</button>`).join('')}</div>
         <p class="scanmsg" id="fangScan" aria-live="polite">${btOn() ? 'Stafurinn er tengdur – skannaðu hrútinn til að velja hann.' : ''}</p>
-        <div class="ramlist" data-list="own">${rams.map(ramBtn).join('') || '<p class="hint">Engir hrútar á lífi í gögnunum.</p>'}</div>
+        <div class="ramlist" data-list="own">${(g => g.length > 1 ? filterChips(g) : '')(['Hyrndur', 'Kollóttur', 'Óskráð'].filter(g => rams.some(x => hornGrp(x.r.horns) === g)))}${rams.map(ramBtn).join('') || '<p class="hint">Engir hrútar á lífi í gögnunum.</p>'}</div>
         ${ai.length ? `<div class="ramlist" data-list="ai" hidden>
-          <div class="chips aifilter">${['Allir', 'Hyrndur', 'Kollóttur', 'Feldhrútur', 'Forystuhrútur'].map((g, i) => `<button type="button" data-f="${g}" class="${i ? '' : 'on'}">${g === 'Allir' ? 'Allir' : g.replace('ur', 'ir').replace('Feldhrútir', 'Feld').replace('Forystuhrútir', 'Forystu')}</button>`).join('')}</div>
+          ${filterChips(['Hyrndur', 'Kollóttur', 'Feldhrútur', 'Forystuhrútur'])}
           ${ai.map(ramBtn).join('')}</div>` : ''}</div>
         <label class="fl">Annar hrútur (ekki á lista)<input name="ramfree" placeholder="Nafn eða númer"></label>
         <label class="fl">Athugasemd<input name="note" placeholder="Valfrjálst" value="${esc(edit ? edit.note || '' : '')}"></label>
@@ -2701,9 +2706,11 @@
         dlg.querySelector('#ramSrcName').textContent = src === 'ai' ? `Sæðingarhrútar (${ai.length})` : `Hrútar á búinu (${rams.length})`;
         dlg.querySelectorAll('.ramlist').forEach(x => { x.hidden = x.dataset.list !== src; });
       };
+      // Síurnar virka á hvorn lista fyrir sig (hrútar á búinu / sæðingarhrútar)
       dlg.querySelectorAll('.aifilter [data-f]').forEach(b => b.addEventListener('click', () => {
-        dlg.querySelectorAll('.aifilter [data-f]').forEach(x => x.classList.toggle('on', x === b));
-        dlg.querySelectorAll('[data-list=ai] .ramopt').forEach(x => { x.hidden = b.dataset.f !== 'Allir' && x.dataset.grp !== b.dataset.f; });
+        const listEl = b.closest('.ramlist');
+        listEl.querySelectorAll('.aifilter [data-f]').forEach(x => x.classList.toggle('on', x === b));
+        listEl.querySelectorAll('.ramopt').forEach(x => { x.hidden = b.dataset.f !== 'Allir' && x.dataset.grp !== b.dataset.f; });
       }));
       dlg.querySelectorAll('.ramsort [data-sort]').forEach(b => b.addEventListener('click', () => {
         dlg.querySelectorAll('.ramsort [data-sort]').forEach(x => x.classList.toggle('on', x === b));
@@ -2729,6 +2736,7 @@
         const b = [...dlg.querySelectorAll('[data-list=own] .ramopt')].find(x => x.dataset.ram === a.num);
         if (!b) { warnSignal(); return scanMsg(`Skannað: ${label(a)} – ekki hrútur á listanum. Lokaðu glugganum til að skoða annan grip.`); }
         if (methodIn.value === 'saeding') setMethod('natturulegt');   // skannaður hrútur á búinu = ekki sæðing
+        if (b.hidden) { const all = dlg.querySelector('[data-list=own] .aifilter [data-f=Allir]'); if (all) all.click(); }   // sía faldi hann
         choose(b); b.classList.remove('pulse'); void b.offsetWidth; b.classList.add('pulse');
         scanMsg(`✓ ${label(a)} valinn með skönnun`, true);
       };
