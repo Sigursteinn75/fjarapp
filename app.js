@@ -20,7 +20,7 @@
   // ---------- Hjálparföll ----------
   const $ = s => document.querySelector(s);
   const on = (s, ev, fn) => { const el = document.querySelector(s); if (el) el.addEventListener(ev, fn); else console.warn('Vantar ' + s); };
-  const APP_VERSION = '2026-12-12b';
+  const APP_VERSION = '2026-12-12c';
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const p2 = n => String(n).padStart(2, '0');
   const fmtTime = ts => { const d = new Date(ts); return `${p2(d.getHours())}:${p2(d.getMinutes())}`; };
@@ -365,7 +365,8 @@
 
   const fromRow = r => ({ eid: r.eid || '', num: r.num, name: r.nafn || '', year: r.faedingarar || '', sex: r.kyn || '', sire: r.fadir || '',
     dam: r.modir || '', color: r.litur || '', horns: r.horn || '', status: r.stada || '', geno: r.arfgerd || '', note: r.athugasemd || '',
-    farm: r.bu || '', fid: r.fjarvis_id || '', afdrif: r.afdrif || '', died: r.danardagur || '', edited: r.handbreytt || [] });
+    farm: r.bu || '', fid: r.fjarvis_id || '', afdrif: r.afdrif || '', died: r.danardagur || '', edited: r.handbreytt || [],
+    flagErr: r.flag_villa || '' });   // FLAG_VILLA úr Fjárvís (t.d. „Greiningum gripsins ber ekki saman“) – aðeins lesið, toRow skrifar það aldrei
   const toRow = a => ({ num: a.num, eid: a.eid || null, nafn: a.name || null, faedingarar: a.year || null, kyn: a.sex || null, fadir: a.sire || null,
     modir: a.dam || null, litur: a.color || null, horn: a.horns || null, stada: a.status || null, arfgerd: a.geno || null, athugasemd: a.note || null,
     bu: a.farm || null, fjarvis_id: a.fid ? Number(a.fid) : null, afdrif: a.afdrif || null, danardagur: a.died || null,
@@ -1799,6 +1800,7 @@
       ${fetusBar}
       ${cullInfo}
       ${al.length ? `<div class="alertbar">${al.map(t => `<div>⚠ ${esc(t)}</div>`).join('')}</div>` : ''}
+      ${a.flagErr ? `<div class="notice warn"><strong>⚠ Viðvörun í Fjárvís:</strong> ${esc(a.flagErr)}<div class="sub">Arfgerðargreining eða ætterni gripsins stemmir ekki – athugaðu flögg og foreldra áður en treyst er á arfgerðina.</div></div>` : ''}
       ${dead ? `<div class="notice bad"><strong>${esc(a.afdrif || a.status)}</strong>${a.died ? ` ${esc(fmtIsDate(a.died))}${a.year ? ` (${vetra(Number(a.died.slice(0, 4)) - Number(a.year), a.sex)})` : ''}` : ''}${a.note ? ' – ' + esc(a.note) : ''}</div>` : ''}
       ${a.status === 'Sæðingarhrútur' ? `<div class="notice">Sæðingarhrútur úr hrútaskrá · ${esc(a.horns || '')} · ${esc(a.note || '')}</div>` : ''}
       ${a.status === OTHER_FARM ? `<div class="notice">Forfaðir af öðru búi${a.farm ? ': ' + esc(a.farm) : ''} (úr ættartré Fjárvís)</div>` : ''}

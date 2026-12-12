@@ -43,6 +43,9 @@ alter table public.gripir
   add column if not exists fjarvis_id bigint,
   add column if not exists afdrif     text,
   add column if not exists danardagur date;
+-- Bætt við 2026-12-12: viðvörun Fjárvís um arfgerðargreiningu/ætterni (FLAG_VILLA), aðeins lesin í appinu
+alter table public.gripir
+  add column if not exists flag_villa text;
 
 -- ---------- Atburðir: þyngd, holdastig, lyfjagjöf, athugasemd ----------
 create table if not exists public.atburdir (

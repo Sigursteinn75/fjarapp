@@ -71,6 +71,8 @@ main { max-width: 720px; margin: 0 auto; padding: 14px 16px 40px; }
 .alertbar div + div { margin-top: 4px; }
 .notice { border-radius: 10px; padding: 8px 12px; margin-bottom: 12px; background: var(--info-soft); }
 .notice.bad { background: var(--bad-soft); }
+.notice.warn { background: var(--warn-soft); border-left: 4px solid var(--warn); }
+.notice.warn strong { color: var(--warn-ink); }
 .idrow { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; }
 .num { font-size: 40px; font-weight: 800; letter-spacing: -.5px; }
 .name { font-size: 30px; font-weight: 600; }
