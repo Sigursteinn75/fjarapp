@@ -20,7 +20,7 @@
   // ---------- Hjálparföll ----------
   const $ = s => document.querySelector(s);
   const on = (s, ev, fn) => { const el = document.querySelector(s); if (el) el.addEventListener(ev, fn); else console.warn('Vantar ' + s); };
-  const APP_VERSION = '2026-12-12a';
+  const APP_VERSION = '2026-12-12b';
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const p2 = n => String(n).padStart(2, '0');
   const fmtTime = ts => { const d = new Date(ts); return `${p2(d.getHours())}:${p2(d.getMinutes())}`; };
@@ -688,6 +688,13 @@
       if (keep.length === (a.edited || []).length) return;
       a.edited = keep; saveLocal();
       if (mode === 'cloud') enqueue({ k: 'gripir.patch', p: { num: a.num, handbreytt: a.edited } });
+    },
+    // Nýtt örmerki (t.d. merki týndist og nýtt sett í): vistast í gripir.eid og merkist handbreytt
+    setEid(a, eid) {
+      if (eid === (a.eid || '')) return;
+      a.eid = eid; a.edited = [...new Set([...(a.edited || []), 'eid'])];
+      saveLocal(); rebuildIndex();
+      if (mode === 'cloud') enqueue({ k: 'gripir.patch', p: { num: a.num, eid: eid || null, handbreytt: a.edited } });
     },
     setName(a, name) {
       if (name === (a.name || '')) return;
@@ -1798,7 +1805,7 @@
       ${a.isLamb ? `<div class="notice">Lamb skráð í appinu – fætt ${esc(fmtIsDate(a.birth))}${a.lambNote ? ' · ' + esc(a.lambNote) : ''}</div>` : ''}
       ${opts.repeat ? `<div class="notice">Þegar skönnuð í þessari talningu kl. ${fmtTime(seen)}</div>` : ''}
       <div class="idrow"><span class="num">${esc(a.isLamb && a.num.startsWith('L-') ? 'Lamb' : a.num)}</span><span class="name">${esc(a.name || (a.isLamb ? '' : '(nafnlaus)'))}</span>${canTrait ? `<button type="button" class="editbtn" data-act="name" aria-label="${a.name ? 'Breyta nafni' : 'Setja inn nafn'}">✎</button>` : ''}</div>
-      <div class="eid">${esc(a.eid || 'Ekkert örmerki')}</div>
+      <div class="eid">${esc(a.eid || 'Ekkert örmerki')}${canTrait ? ' <button type="button" class="editbtn" data-act="eid" aria-label="Breyta örmerki">✎</button>' : ''}</div>
       <div class="geno ${g.cls}"><span class="code">${esc(a.geno || '–')}</span><div><strong>Riðuarfgerð</strong><small>${esc(g.text)}</small></div></div>
       <dl class="facts">
         <div><dt>Kyn</dt><dd>${esc(a.sex || '–')}</dd></div>
@@ -1863,6 +1870,7 @@
   function handleEid(raw) {
     const eid = normEid(raw);
     if (eid.length < 10) return;
+    if (eidFill && $('#dlg').open) { eidFill(raw); return; }  // örmerkjagluggi opinn: nýja merkið fer í reitinn
     if (lambDlg.active) { lambDlg.fill(raw.trim()); return; } // burðarskráning opin: merkið fer í örmerkjareit
     if (fangDlg.active) { fangDlg.scan(raw); return; }         // fanggluggi opinn: hrúturinn sem er skannaður er valinn
     const a = byEid.get(eid);
@@ -2117,6 +2125,35 @@
     show(a, { quiet: true });
   }
 
+  // Örmerki – nýtt merki í stað týnds. Skönnun meðan glugginn er opinn fyllir reitinn.
+  let eidFill = null;
+  const fmtEid = s => { const d = normEid(s); return d.length === 15 ? `${d.slice(0, 3)} ${d.slice(3)}` : null; };
+  async function editEid(a) {
+    let msg = '', val = a.eid || '';
+    for (;;) {
+      for (let i = 0; i < 50 && $('#dlg').open; i++) await new Promise(r => setTimeout(r, 20));
+      const p = dialog(`Örmerki – ${label(a)}`, `
+        ${msg ? `<p class="err">${esc(msg)}</p>` : ''}
+        <label class="fl">Örmerki<input name="v" type="text" inputmode="numeric" autocomplete="off" value="${esc(val)}" placeholder="937 000004677742"></label>
+        <p class="lbl">${btOn() ? 'Skannaðu nýja merkið með stafnum eða sláðu númerið inn.' : 'Sláðu inn 15 stafa númerið á gula merkinu.'} Breytingin helst þótt gögn séu uppfærð úr Fjárvís. Mundu að skrá merkið líka í Fjárvís.</p>`);
+      eidFill = raw => { const i = $('#dlgBody [name=v]'); if (i) i.value = fmtEid(raw) || raw.trim(); };
+      const v = await p;
+      eidFill = null;
+      if (v == null) return;
+      val = v.trim();
+      const eid = val ? fmtEid(val) : '';
+      if (eid === null) { msg = 'Örmerki á að vera 15 tölustafir, t.d. 937 000004677742.'; continue; }
+      const other = eid && DATA.animals.find(x => x !== a && normEid(x.eid) === normEid(eid));
+      if (other && !confirm(other.status === 'Lifandi'
+        ? `Merkið er skráð á lifandi grip: ${label(other)}.\n\nFæra það á ${label(a)}? Þá verður ${other.num} án örmerkis.`
+        : `Merkið er skráð á ${label(other)} (${other.afdrif || other.status || 'ekki lifandi'}).\n\nFæra það á ${label(a)}?`)) return;
+      if (other) ops.setEid(other, '');
+      ops.setEid(a, eid);
+      toast(eid ? `Örmerki ${a.num}: ${eid}` : `Örmerki tekið af ${a.num}`);
+      return show(a, { quiet: true });
+    }
+  }
+
   // ---------- Breyta lykilorði (innskráður notandi velur sitt eigið) ----------
   async function changePassword() {
     if (!sb || mode !== 'cloud') return;
@@ -2152,6 +2189,7 @@
     if (ed.includes('nafn') && (a.name || '') !== fjName) out.push(['Nafn', a.name || '(nafnlaus)']);
     if (ed.includes('litur') && a.color) out.push(['Litur', a.color]);
     if (ed.includes('horn') && a.horns) out.push(['Horn', a.horns]);
+    if (ed.includes('eid') && a.eid) out.push(['Örmerki', a.eid]);
     return out;
   }
   function toast(msg) {
@@ -2407,12 +2445,13 @@
     if (act === 'fjopen') return openInFjarvis(a);
     if (act === 'fjdone') {
       const p = fjPending(a); if (!p.length) return;
-      const F = { Nafn: 'nafn', Litur: 'litur', Horn: 'horn' };
+      const F = { Nafn: 'nafn', Litur: 'litur', Horn: 'horn', Örmerki: 'eid' };
       ops.confirmFj(a, p.map(([k]) => F[k]));
       toast(`Staðfest: ${p.map(([k, v]) => `${k.toLowerCase()} ${v}`).join(', ')} er skráð í Fjárvís`);
       return show(a, { quiet: true });
     }
     if (act === 'name') return editName(a);
+    if (act === 'eid') return editEid(a);
     if (act === 'alert') return editAlerts(a);
     if (act === 'tree') return openPedigree(a);
     if (act === 'traits') return editTraits(a);
