@@ -20,7 +20,7 @@
   // ---------- Hjálparföll ----------
   const $ = s => document.querySelector(s);
   const on = (s, ev, fn) => { const el = document.querySelector(s); if (el) el.addEventListener(ev, fn); else console.warn('Vantar ' + s); };
-  const APP_VERSION = '2026-12-12c';
+  const APP_VERSION = '2026-12-12d';
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const p2 = n => String(n).padStart(2, '0');
   const fmtTime = ts => { const d = new Date(ts); return `${p2(d.getHours())}:${p2(d.getMinutes())}`; };
@@ -2675,6 +2675,7 @@
               ${o.pR ? `<span class="kpi ${o.pR >= 100 ? 'b3' : o.pR >= 50 ? 'b2' : 'b1'}" title="Hlutfall lamba sem fá ARR"><small>ARR</small><b>${o.pR}%</b></span>` : ''}
             </span>
             ${k.map(t => `<span class="kinwarn">⚠ ${esc(t)}</span>`).join('')}
+            ${r.flagErr ? `<span class="kinwarn flagwarn">⚠ Fjárvís: ${esc(r.flagErr)} – arfgerð hrútsins er óviss</span>` : ''}
             <span class="ramx">
               <span class="ramimg" data-ph="${esc(photoKey(r))}" hidden></span>
               ${r.status === 'Sæðingarhrútur' ? `<span class="sub">${esc(r.horns || '')} · ${esc(r.note || '')}</span>` : ''}
@@ -2693,7 +2694,8 @@
         return { r, o, k, F, rb, ex: eH != null ? ex : null, sc }; })
       .sort((a, b) => b.sc - a.sc)
       // KindEr: hjarta við besta valið í listanum – þó ekki ef jafnvel sá efsti er of skyldur ánni
-      .map((x, i) => ({ ...x, match: i === 0 && !x.k.length && x.F < 0.125 })); };
+      // HRUTUR_FLAG_VILLA: hrútur sem Fjárvís merkir með villu í arfgerðargreiningu fær ekki hjartað (riðumatið byggir á arfgerðinni)
+      .map((x, i, arr) => ({ ...x, match: i === arr.findIndex(y => !y.r.flagErr) && !x.k.length && x.F < 0.125 })); };
     // edit = fangskráning sem á að leiðrétta (þá kemur vistun í stað hennar og hægt er að eyða henni); annars ný skráning
     async function open(ewe, edit = null) {
       const kin = makeKin();
@@ -2712,6 +2714,7 @@
           ${lastSl.length ? `<div class="sub">Haustið ${esYears[0]}: ${lastSl.length} ${lastSl.length === 1 ? 'lamb' : 'lömb'}, samtals ${kgTxt(lastSl.reduce((t, s) => t + s.kg, 0))} kg · gerð ${gerdTxt(avgOf(lastSl, 'gerd'))}</div>` : ''}
         </div>` : '';
       const body = `
+        ${ewe.flagErr ? `<div class="notice warn"><strong>⚠ Viðvörun í Fjárvís:</strong> ${esc(ewe.flagErr)}<div class="sub">Arfgerð ærinnar er óviss, svo riðuspá lambanna (ARR) getur verið röng.</div></div>` : ''}
         ${eweProd}
         ${edit ? `<div class="notice">Leiðrétting á fangi ${esc(fmtIsDate(edit.date))}${edit.ram ? ' – ' + esc(ramLabel(edit.ram)) : ''}. Það sem þú vistar kemur í stað þeirrar skráningar.</div>` : ''}
         ${prev ? `<div class="notice">Síðasta fang: ${esc(fmtIsDate(prev.date))} – ${esc(ramLabel(prev.ram))}. Ný skráning merkir að hún hafi gengið aftur.</div>` : ''}

@@ -632,6 +632,7 @@ button { color: var(--accent-ink); }
 .ramopt.hasimg > * + * { margin-top: 0; }
 .ramopt .ramkpi { margin: 0; }
 .ramopt .kinwarn { display: block; }
+.ramopt .kinwarn.flagwarn { color: var(--warn-ink); }
 .ramopt .ramx { display: none; }
 .ramopt.on .ramx { display: flow-root; margin-top: 3px; padding-top: 6px; border-top: 1px solid var(--line); }
 .ramx > .sub { display: block; }
