@@ -20,7 +20,7 @@
   // ---------- Hjálparföll ----------
   const $ = s => document.querySelector(s);
   const on = (s, ev, fn) => { const el = document.querySelector(s); if (el) el.addEventListener(ev, fn); else console.warn('Vantar ' + s); };
-  const APP_VERSION = '2026-12-12d';
+  const APP_VERSION = '2026-12-15a';
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const p2 = n => String(n).padStart(2, '0');
   const fmtTime = ts => { const d = new Date(ts); return `${p2(d.getHours())}:${p2(d.getMinutes())}`; };
@@ -2319,7 +2319,7 @@
         if (m.method === 'saeding') no('sæðing (fer á síðuna Skrá sæðingu)');
         else if (!isVal(m.ewe)) no('ær án Fjárvís-númers');
         else if (!isVal(ram)) no('hrútur án Fjárvís-númers');
-        else out.push({ id: m.id, d: m.date, line: `${m.ewe};${ram};${dmy(m.date)}` });
+        else out.push({ id: m.id, d: m.date, line: `${m.ewe};${ram};${dmy(m.date)}`, blank: `${m.ewe};${ram};` });
       }
       return { out, skip };
     } },
@@ -2372,6 +2372,11 @@
     return { fresh, skip, marks, done: out.length - fresh.length };
   }
   const fjxPending = () => Object.keys(FJX).reduce((n, k) => n + fjxState(k).fresh.length, 0);
+  // Fangdagar sem fara án dagsetningar í Fjárvís (t.d. dagurinn sem hrútar fóru í ærnar – fangdagurinn er þá óþekktur).
+  // Geymt sem falinn atburður (fjx:fang-nodate) svo valið gildi í öllum tækjum; nýjasta valið gildir.
+  const FJX_NODATE = 'fjx:fang-nodate', FJX_HEAD_FANG = 'ærnumer;hruturnumer;dagsetning';
+  const fjxNoDate = () => { const e = events.reduce((p, x) => x.type === 'fjx' && x.num === FJX_NODATE && (!p || x.ts >= p.ts) ? x : p, null);   // jafn tími: sú síðari gildir
+    return new Set(e ? fjxParse(e).dates || [] : []); };
   function fjarvisDialog() {
     const dlg = $('#dlg');
     $('#dlgTitle').textContent = 'Fjárvís-skrár';
@@ -2388,15 +2393,25 @@
           <div class="hrow"><h3>${def.title}</h3><span class="cnt ${n ? 'warn' : 'none'}">${n ? `${n} ${n === 1 ? 'ný' : 'nýjar'}` : 'ekkert nýtt'}</span></div>
           <div class="lbl">Í Fjárvís: ${esc(def.page)}${n ? ' · ' + esc(range(s.fresh)) : ''}${s.done ? ` · ${s.done} þegar ${s.done === 1 ? 'farin' : 'farnar'}` : ''}</div>
           ${sk ? `<div class="lbl">Ekki með: ${esc(sk)}</div>` : ''}
+          ${k === 'fang' && n ? (nd => `<div class="fjxnd"><div class="lbl">Dagsetning tóm í skránni (fangdagur óþekktur):</div>${[...new Set(s.fresh.map(r => r.d))].map(d =>
+            `<label><input type="checkbox" data-nd="${esc(d)}"${nd.has(d) ? ' checked' : ''}> ${esc(fmtIsDate(d))} <span class="lbl">(${s.fresh.filter(r => r.d === d).length})</span></label>`).join('')}</div>`)(fjxNoDate()) : ''}
           ${n ? `<div class="fjxbtns"><button type="button" data-fjx="save">Sækja skrá</button><button type="button" class="secondary" data-fjx="mark">Þegar í Fjárvís</button></div>` : ''}
           ${last ? `<div class="lbl">Síðast ${lp.file ? 'sótt' : 'merkt'} ${esc(fmtDT(last.ts))} · ${lp.file ? nLin(Number(lp.n) || 0) : `${Number(lp.n) || 0} ${Number(lp.n) === 1 ? 'skráning' : 'skráningar'}`} <button type="button" class="linkbtn" data-fjx="undo">Afturkalla</button></div>` : ''}
         </div>`; }).join('')}`;
     const mark = (k, rows, file) => ops.addEvent({ num: 'fjx:' + k, eid: '' }, 'fjx', JSON.stringify({ n: rows.length, file, ids: rows.map(r => r.id) }));
+    $('#dlgBody').querySelectorAll('[data-nd]').forEach(c => c.addEventListener('change', () => {
+      const nd = fjxNoDate(); if (c.checked) nd.add(c.dataset.nd); else nd.delete(c.dataset.nd);
+      ops.addEvent({ num: FJX_NODATE, eid: '' }, 'fjx', JSON.stringify({ dates: [...nd].sort() }));
+    }));
     $('#dlgBody').querySelectorAll('[data-fjx]').forEach(b => b.addEventListener('click', async () => {
       const k = b.closest('.fjx').dataset.kind, def = FJX[k], s = st[k], n = s.fresh.length;
       if (b.dataset.fjx === 'save') {
         const name = `fjarvis_${k}_${isoToday()}.csv`;
-        const lines = (def.header ? [def.header] : []).concat(s.fresh.map(r => r.line));
+        const nd = k === 'fang' ? fjxNoDate() : new Set();
+        const body = s.fresh.map(r => r.blank && nd.has(r.d) ? r.blank : r.line);
+        // Fjárvís: „Sé ekki skráð dagsetning þarf skráin að hafa haus“ (hausinn er eins og í „Sækja skrá með haus“)
+        const header = def.header || (body.some((l, i) => l !== s.fresh[i].line) ? FJX_HEAD_FANG : '');
+        const lines = (header ? [header] : []).concat(body);
         // Án BOM og án auðrar línu í lokin: Fjárvís les fyrstu línuna sem haus eða fyrsta grip og hafnar allri skránni við eina villu.
         if (!(await saveFile(name, new Blob([lines.join('\r\n')], { type: 'text/csv;charset=utf-8' })))) return;
         mark(k, s.fresh, name); toast(`Skrá vistuð: ${name} (${nLin(n)})`);
